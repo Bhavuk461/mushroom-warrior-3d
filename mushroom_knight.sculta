@@ -1,0 +1,760 @@
+# ============================================================================
+# Mushroom Warrior — Exact 1:1 3D Replica of Sketch (Refined Sculpted Edition)
+# Coordinate system: Z-up, Front = -Y (glTF +Z), +X = Character Left (Viewer Right)
+# Units: meters (total height = 1.20 m, feet resting flat at Z = 0.00 m)
+# Organized into anatomical rig groups for skeletal skinning & animation.
+# ============================================================================
+
+units("m")
+
+# --- Helper functions ---
+def ellipse_ring(rx, ry, cx=0, cy=0, n=32) = [
+  (cx + rx * cos(2 * pi * i / n), cy + ry * sin(2 * pi * i / n))
+  for i in range(n)
+]
+
+# ============================================================================
+# 1. MUSHROOM CAP & VISIBLE 3D RADIAL GILLS (rig/cap)
+# Tilted gently back (-11 deg around X) with an arched concave underside so
+# the dramatic dark-brown radial mushroom gills fan out clearly from the front,
+# matching the exact silhouette & iconic parasol shape of the sketch!
+# ============================================================================
+
+CAP_PIVOT_Z = 0.942
+CAP_TILT_X = -7.0
+
+# Smooth organic radial wave for sculpted mushroom cap (no top seam!)
+def cap_ring(rx, ry, n=48, wave=0.022) = [
+  (
+    rx * (1.0 + wave * cos(3 * 2 * pi * i / n + 0.5) + 0.45 * wave * sin(5 * 2 * pi * i / n - 0.6)) * cos(2 * pi * i / n),
+    ry * (1.0 + wave * cos(3 * 2 * pi * i / n + 0.5) + 0.45 * wave * sin(5 * 2 * pi * i / n - 0.6)) * sin(2 * pi * i / n)
+  )
+  for i in range(n)
+]
+
+# Outer organic sculpted cap shell (smoothly rounded rim, flatter broad dome like sketch,
+# converging cleanly to apex r=0.004 so there is ZERO circular seam on top!)
+def cap_pt(rx, ry, z, n, i, wave=0.022, zwave=0.009) = (
+  rx * (1.0 + wave * cos(3 * 2 * pi * i / n + 0.5) + 0.45 * wave * sin(5 * 2 * pi * i / n - 0.6)) * cos(2 * pi * i / n),
+  ry * (1.0 + wave * cos(3 * 2 * pi * i / n + 0.5) + 0.45 * wave * sin(5 * 2 * pi * i / n - 0.6)) * sin(2 * pi * i / n),
+  z + zwave * (0.40 * cos(2 * pi * i / n) + 0.45 * sin(3 * 2 * pi * i / n + 0.2) + 0.30 * cos(5 * 2 * pi * i / n))
+)
+
+# Build solid cap dome as continuous watertight loft (zero top seam!, softer plump mushroom crown!)
+_cap_outer_dome = loft([
+  (0.950, cap_ring(0.515, 0.475, 48, 0.020)),
+  (0.964, cap_ring(0.556, 0.512, 48, 0.024)),
+  (0.986, cap_ring(0.558, 0.514, 48, 0.024)),
+  (1.015, cap_ring(0.520, 0.480, 48, 0.020)),
+  (1.048, cap_ring(0.456, 0.422, 48, 0.016)),
+  (1.084, cap_ring(0.382, 0.354, 48, 0.013)),
+  (1.118, cap_ring(0.298, 0.276, 48, 0.010)),
+  (1.148, cap_ring(0.210, 0.195, 48, 0.006)),
+  (1.170, cap_ring(0.125, 0.116, 48, 0.003)),
+  (1.184, ellipse_ring(0.055, 0.051, 0, 0, 48)),
+  (1.190, ellipse_ring(0.012, 0.011, 0, 0, 48))
+])
+
+# Carve clean concave gill vault underneath cap (deep arch so gills stand proud & dramatic!)
+_cap_vault_cut = loft([
+  (0.880, cap_ring(0.485, 0.448, 48, 0.018)),
+  (0.965, cap_ring(0.475, 0.438, 48, 0.018)),
+  (0.998, cap_ring(0.365, 0.338, 48, 0.014)),
+  (1.028, cap_ring(0.220, 0.204, 48, 0.008)),
+  (1.040, ellipse_ring(0.100, 0.092, 0, 0, 48))
+])
+
+# Gently tilt cap backward around CAP_PIVOT_Z so front lifts slightly to showcase gills!
+cap_dome = _cap_outer_dome
+  | cut(_cap_vault_cut)
+  | move(0, 0, -CAP_PIVOT_Z)
+  | rot(CAP_TILT_X, -2.5, 0)
+  | move(0, 0.015, CAP_PIVOT_Z)
+  | smooth(55)
+  | mat("cap_top", color=(0.66, 0.72, 0.45), roughness=0.76)
+  | group("rig/cap")
+
+# Subtle organic mossy rim lip ring along the cap underside edge for extra sculpted thickness
+cap_rim_lip = sheet([
+  [cap_pt(0.552, 0.508, 0.972, 48, i, 0.024, 0.007) for i in range(48)],
+  [cap_pt(0.525, 0.484, 0.955, 48, i, 0.022, 0.007) for i in range(48)],
+  [cap_pt(0.488, 0.450, 0.964, 48, i, 0.020, 0.006) for i in range(48)]
+], t=0.016, closed=true)
+  | move(0, 0, -CAP_PIVOT_Z)
+  | rot(CAP_TILT_X, -2.5, 0)
+  | move(0, 0.015, CAP_PIVOT_Z)
+  | smooth(50)
+  | mat("cap_rim", color=(0.57, 0.63, 0.39), roughness=0.80)
+  | group("rig/cap")
+
+# Deep espresso recessed underside vault (creates dark backdrop behind the radial gill blades!)
+cap_underside = sheet([
+  [cap_pt(0.095, 0.088, 1.035, 48, i, 0.004, 0.001) for i in range(48)],
+  [cap_pt(0.240, 0.222, 1.018, 48, i, 0.009, 0.003) for i in range(48)],
+  [cap_pt(0.385, 0.355, 0.992, 48, i, 0.015, 0.005) for i in range(48)],
+  [cap_pt(0.495, 0.456, 0.964, 48, i, 0.020, 0.006) for i in range(48)]
+], t=0.014, closed=true)
+  | move(0, 0, -CAP_PIVOT_Z)
+  | rot(CAP_TILT_X, -2.5, 0)
+  | move(0, 0.015, CAP_PIVOT_Z)
+  | smooth(45)
+  | mat("gill_dark", color=(0.13, 0.08, 0.05), roughness=0.94)
+  | group("rig/cap")
+
+# 3D Radial Mushroom Gills (36 primary full-span + 36 secondary interstitial lamellae)
+# Positioned right below the tilted underside vault so every radial blade catches crisp contrast!
+_gill_long_base = extrude2d([
+  (0.136, 0.964),
+  (0.220, 0.965),
+  (0.325, 0.960),
+  (0.422, 0.952),
+  (0.495, 0.948),
+  (0.498, 0.962),
+  (0.405, 0.990),
+  (0.285, 1.014),
+  (0.142, 1.030)
+], -0.0046, 0.0046)
+  | rot(90, 0, 0)
+  | mat("gill_blade", color=(0.35, 0.24, 0.16), roughness=0.86)
+
+_gill_short_base = extrude2d([
+  (0.250, 0.964),
+  (0.350, 0.958),
+  (0.435, 0.953),
+  (0.492, 0.951),
+  (0.496, 0.964),
+  (0.410, 0.988),
+  (0.305, 1.008),
+  (0.250, 1.016)
+], -0.0036, 0.0036)
+  | rot(90, 0, 0)
+  | mat("gill_blade_alt", color=(0.27, 0.18, 0.12), roughness=0.88)
+
+# Compute exact radial placements tilted cleanly by CAP_TILT_X around (0, 0.015, CAP_PIVOT_Z)
+# Actually simpler: tilt the radial gills using a single composed loft/radial set OR keep them in cap-local tilted space!
+# Let's build a clean tilted gill ring by putting all 36 primary + 36 secondary gills in local cap space,
+# wait: inst() takes world rot/at — applying rot(CAP_TILT_X) to a radial fan needs compound rotation,
+# OR we can build 2 clean watertight radial-arrayed meshes (_gills_primary, _gills_secondary) and tilt them as a unit!
+gills_primary = _gill_long_base
+  | radial(36, r=0, axis=z)
+  | scale(1.0, 0.92, 1.0)
+  | move(0, 0, -CAP_PIVOT_Z)
+  | rot(CAP_TILT_X, -2.5, 0)
+  | move(0, 0.015, CAP_PIVOT_Z)
+  | mat("gill_blade", color=(0.37, 0.25, 0.17), roughness=0.85)
+  | group("rig/cap")
+
+gills_secondary = _gill_short_base
+  | radial(36, r=0, axis=z)
+  | rot(0, 0, 5.0)
+  | scale(1.0, 0.92, 1.0)
+  | move(0, 0, -CAP_PIVOT_Z)
+  | rot(CAP_TILT_X, -2.5, 0)
+  | move(0, 0.015, CAP_PIVOT_Z)
+  | mat("gill_blade_alt", color=(0.26, 0.17, 0.11), roughness=0.88)
+  | group("rig/cap")
+
+# ============================================================================
+# 2. HEAD STEM & ICONIC DEADPAN FACE (rig/head)
+# Chubbier, wider stem with clear forehead space below the gills so the
+# adorable wide-set • _ • expression sits completely clear of the cap shadow!
+# ============================================================================
+
+head_stem = loft([
+  (0.650, ellipse_ring(0.152, 0.134, 0, 0, 32)),
+  (0.715, ellipse_ring(0.142, 0.126, 0, 0, 32)),
+  (0.780, ellipse_ring(0.132, 0.120, 0, 0, 32)),
+  (0.845, ellipse_ring(0.129, 0.118, 0, 0, 32)),
+  (0.905, ellipse_ring(0.132, 0.120, 0, 0, 32)),
+  (0.955, ellipse_ring(0.140, 0.128, 0, 0, 32)),
+  (1.010, ellipse_ring(0.158, 0.142, 0, 0, 32))
+])
+  | smooth(55)
+  | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78)
+  | group("rig/head")
+
+# Wide-set dark glossy bead eyes + soft shaded eye socket rims (lowered slightly into sweet spot z=0.862!)
+# Surface at z=0.862: rx=0.130, ry=0.119; at x=±0.072, y = -0.119 * sqrt(1 - (0.072/0.130)^2) = -0.099
+eye_socket_R = sphere(0.021) | scale(1.12, 0.42, 0.98) | rot(0, 0, 31) | move(-0.072, -0.100, 0.864)
+  | mat("eye_rim", color=(0.35, 0.28, 0.19), roughness=0.82) | group("rig/head")
+eye_socket_L = sphere(0.021) | scale(1.12, 0.42, 0.98) | rot(0, 0, -31) | move( 0.072, -0.100, 0.864)
+  | mat("eye_rim", color=(0.35, 0.28, 0.19), roughness=0.82) | group("rig/head")
+
+eye_R = sphere(0.0165) | scale(1.06, 0.72, 0.94) | rot(0, 0, 31) | move(-0.073, -0.105, 0.864)
+  | smooth(50) | mat("eye_dark", color=(0.10, 0.07, 0.05), roughness=0.18) | group("rig/head")
+eye_L = sphere(0.0165) | scale(1.06, 0.72, 0.94) | rot(0, 0, -31) | move( 0.073, -0.105, 0.864)
+  | smooth(50) | mat("eye_dark", color=(0.10, 0.07, 0.05), roughness=0.18) | group("rig/head")
+
+# Minimalist deadpan flat mouth bar right between & barely below eye center!
+mouth = sphere(0.009) | scale(2.15, 0.46, 0.42) | rot(0, -4, 0) | move(0.0, -0.120, 0.859)
+  | smooth(45) | mat("eye_dark", color=(0.12, 0.08, 0.06), roughness=0.35) | group("rig/head")
+
+# ============================================================================
+# 3. INNER TORSO CORE & STOUT MUSHROOM LEGS (rig/hips, rig/leg_R, rig/leg_L)
+# Smoothly arched crotch/pelvis with ZERO flat bottom shelf between legs!
+# ============================================================================
+
+body_core = loft([
+  (0.158, ellipse_ring(0.072, 0.064, 0, -0.002, 28)),
+  (0.182, ellipse_ring(0.132, 0.095, 0, -0.002, 28)),
+  (0.230, ellipse_ring(0.168, 0.128, 0,  0.000, 28)),
+  (0.360, ellipse_ring(0.172, 0.136, 0,  0.000, 28)),
+  (0.560, ellipse_ring(0.180, 0.144, 0,  0.000, 28)),
+  (0.715, ellipse_ring(0.148, 0.124, 0,  0.000, 28))
+])
+  | smooth(55)
+  | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78)
+  | group("rig/hips")
+
+# Chubby stubby legs with extra knee/ankle rings for silky-smooth joint bending!
+leg_R = loft([
+  (0.000, ellipse_ring(0.045, 0.052, -0.104, -0.004, 28)),
+  (0.014, ellipse_ring(0.053, 0.058, -0.106, -0.004, 28)),
+  (0.042, ellipse_ring(0.058, 0.062, -0.107, -0.003, 28)),
+  (0.078, ellipse_ring(0.064, 0.066, -0.108, -0.002, 28)),
+  (0.115, ellipse_ring(0.070, 0.071, -0.105, -0.001, 28)),
+  (0.155, ellipse_ring(0.076, 0.076, -0.100,  0.000, 28)),
+  (0.195, ellipse_ring(0.081, 0.079, -0.092,  0.000, 28)),
+  (0.235, ellipse_ring(0.085, 0.082, -0.084,  0.000, 28))
+])
+  | smooth(55)
+  | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78)
+  | group("rig/leg_R")
+
+leg_L = loft([
+  (0.000, ellipse_ring(0.045, 0.052,  0.104, -0.004, 28)),
+  (0.014, ellipse_ring(0.053, 0.058,  0.106, -0.004, 28)),
+  (0.042, ellipse_ring(0.058, 0.062,  0.107, -0.003, 28)),
+  (0.078, ellipse_ring(0.064, 0.066,  0.108, -0.002, 28)),
+  (0.115, ellipse_ring(0.070, 0.071,  0.105, -0.001, 28)),
+  (0.155, ellipse_ring(0.076, 0.076,  0.100,  0.000, 28)),
+  (0.195, ellipse_ring(0.081, 0.079,  0.092,  0.000, 28)),
+  (0.235, ellipse_ring(0.085, 0.082,  0.084,  0.000, 28))
+])
+  | smooth(55)
+  | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78)
+  | group("rig/leg_L")
+
+# ============================================================================
+# 4. FOREST-TEAL WARRIOR TUNIC, SHARP INVERTED-V SKIRT, COLLAR, & SLEEVES
+# ============================================================================
+
+_vneck_front_cut = extrude2d([
+  ( 0.000,  0.650),
+  ( 0.085,  0.755),
+  (-0.085,  0.755)
+], 0.03, 0.24) | rot(90, 0, 0)
+
+tunic_upper = loft([
+  (0.355, ellipse_ring(0.184, 0.148, 0, 0, 40)),
+  (0.415, ellipse_ring(0.205, 0.164, 0, 0, 40)),
+  (0.495, ellipse_ring(0.203, 0.162, 0, 0, 40)),
+  (0.585, ellipse_ring(0.194, 0.156, 0, 0, 40)),
+  (0.665, ellipse_ring(0.184, 0.146, 0, 0, 40)),
+  (0.715, ellipse_ring(0.168, 0.134, 0, 0, 40)),
+  (0.735, ellipse_ring(0.145, 0.120, 0, 0, 40))
+])
+  | cut(_vneck_front_cut)
+  | smooth(48)
+  | mat("tunic_teal", color=(0.30, 0.44, 0.40), roughness=0.84)
+  | group("rig/chest")
+
+# Upturned popped warrior collar curving around sides & back, dipping cleanly to front V-neck
+tunic_collar = sheet([
+  [(0.154 * cos(2*pi*i/36), 0.134 * sin(2*pi*i/36), 0.712 - 0.0145 * (1.0 - sin(2*pi*i/36)) * (1.0 - sin(2*pi*i/36))) for i in range(36)],
+  [(0.168 * cos(2*pi*i/36), 0.144 * sin(2*pi*i/36), 0.764 - 0.0235 * (1.0 - sin(2*pi*i/36)) * (1.0 - sin(2*pi*i/36))) for i in range(36)],
+  [(0.178 * cos(2*pi*i/36), 0.152 * sin(2*pi*i/36), 0.812 - 0.0340 * (1.0 - sin(2*pi*i/36)) * (1.0 - sin(2*pi*i/36))) for i in range(36)]
+], t=0.016, closed=true)
+  | smooth(45)
+  | mat("tunic_teal", color=(0.30, 0.44, 0.40), roughness=0.84)
+  | group("rig/chest")
+
+tunic_collar_inner = sheet([
+  [(0.145 * cos(2*pi*i/32), 0.126 * sin(2*pi*i/32), 0.718 - 0.0120 * (1.0 - sin(2*pi*i/32)) * (1.0 - sin(2*pi*i/32))) for i in range(32)],
+  [(0.162 * cos(2*pi*i/32), 0.138 * sin(2*pi*i/32), 0.800 - 0.0300 * (1.0 - sin(2*pi*i/32)) * (1.0 - sin(2*pi*i/32))) for i in range(32)]
+], t=0.008, closed=true)
+  | smooth(45)
+  | mat("tunic_dark", color=(0.14, 0.10, 0.08), roughness=0.92)
+  | group("rig/chest")
+
+# Tunic Skirt with crisp narrower silhouette & sharper front INVERTED-V SPLIT HEM!
+# Using power-6 front lobe so the inverted-V split is crisp & pointed in front just like the sketch!
+def skirt_pt(rx, ry, z0, z_lift, i, n=44) = (
+  rx * (1.0 + 0.014 * cos(6 * 2*pi*i/n) + 0.008 * sin(4 * 2*pi*i/n)) * cos(2*pi*i/n),
+  ry * (1.0 + 0.014 * cos(6 * 2*pi*i/n) + 0.008 * sin(4 * 2*pi*i/n)) * sin(2*pi*i/n),
+  z0 + z_lift * 0.015625 * (1.0 - sin(2*pi*i/n)) * (1.0 - sin(2*pi*i/n)) * (1.0 - sin(2*pi*i/n)) * (1.0 - sin(2*pi*i/n)) * (1.0 - sin(2*pi*i/n)) * (1.0 - sin(2*pi*i/n))
+)
+
+tunic_skirt = sheet([
+  [(0.184 * cos(2*pi*i/44), 0.148 * sin(2*pi*i/44), 0.376) for i in range(44)],
+  [skirt_pt(0.192, 0.155, 0.312, 0.018, i, 44) for i in range(44)],
+  [skirt_pt(0.200, 0.162, 0.245, 0.052, i, 44) for i in range(44)],
+  [skirt_pt(0.206, 0.167, 0.178, 0.088, i, 44) for i in range(44)],
+  [skirt_pt(0.210, 0.170, 0.112, 0.125, i, 44) for i in range(44)]
+], t=0.017, closed=true)
+  | smooth(48)
+  | mat("tunic_teal", color=(0.30, 0.44, 0.40), roughness=0.84)
+  | group("rig/hips")
+
+# Short Natural-Draping Bell Sleeves (slightly softer curve & snugger shoulder transition!)
+_sleeve_shell = sheet([
+  [(0.068 * cos(2*pi*i/32), 0.078 * sin(2*pi*i/32),  0.000) for i in range(32)],
+  [(0.080 * cos(2*pi*i/32), 0.088 * sin(2*pi*i/32), -0.068) for i in range(32)],
+  [(0.094 * cos(2*pi*i/32), 0.098 * sin(2*pi*i/32), -0.142) for i in range(32)],
+  [(0.100 * cos(2*pi*i/32), 0.102 * sin(2*pi*i/32), -0.175) for i in range(32)]
+], t=0.015, closed=true) | smooth(48)
+
+_sleeve_dark = sheet([
+  [(0.062 * cos(2*pi*i/28), 0.070 * sin(2*pi*i/28), -0.025) for i in range(28)],
+  [(0.089 * cos(2*pi*i/28), 0.091 * sin(2*pi*i/28), -0.168) for i in range(28)]
+], t=0.007, closed=true) | smooth(45)
+
+sleeve_R = _sleeve_shell | rot(0, 31, 0) | move(-0.154, 0.000, 0.692)
+  | mat("tunic_teal", color=(0.30, 0.44, 0.40), roughness=0.84) | group("rig/arm_R")
+sleeve_inner_R = _sleeve_dark | rot(0, 31, 0) | move(-0.154, 0.000, 0.692)
+  | mat("tunic_dark", color=(0.15, 0.09, 0.07), roughness=0.92) | group("rig/arm_R")
+
+sleeve_L = _sleeve_shell | rot(0, -31, 0) | move( 0.154, 0.000, 0.692)
+  | mat("tunic_teal", color=(0.30, 0.44, 0.40), roughness=0.84) | group("rig/arm_L")
+sleeve_inner_L = _sleeve_dark | rot(0, -31, 0) | move( 0.154, 0.000, 0.692)
+  | mat("tunic_dark", color=(0.15, 0.09, 0.07), roughness=0.92) | group("rig/arm_L")
+
+# ============================================================================
+# 5. ARMS, SNUG CRISS-CROSS BANDAGE WRAPS, & SMOOTH STYLIZED HANDS
+# ============================================================================
+
+# Smooth multi-ring arms with dense elbow & shoulder loop rings for clean 90-deg bending!
+arm_R = loft([
+  (0.205, ellipse_ring(0.047, 0.045, -0.264, -0.008, 28)),
+  (0.255, ellipse_ring(0.052, 0.050, -0.269, -0.007, 28)),
+  (0.310, ellipse_ring(0.056, 0.054, -0.272, -0.005, 28)),
+  (0.365, ellipse_ring(0.059, 0.057, -0.270, -0.003, 28)),
+  (0.400, ellipse_ring(0.060, 0.058, -0.268, -0.001, 28)),
+  (0.425, ellipse_ring(0.060, 0.058, -0.266,  0.000, 28)),
+  (0.455, ellipse_ring(0.060, 0.058, -0.260,  0.000, 28)),
+  (0.500, ellipse_ring(0.059, 0.058, -0.249,  0.000, 28)),
+  (0.550, ellipse_ring(0.058, 0.058, -0.234,  0.000, 28)),
+  (0.605, ellipse_ring(0.059, 0.059, -0.205,  0.000, 28)),
+  (0.655, ellipse_ring(0.060, 0.060, -0.172,  0.000, 28))
+])
+  | smooth(55)
+  | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78)
+  | group("rig/arm_R")
+
+arm_L = loft([
+  (0.205, ellipse_ring(0.047, 0.045,  0.264, -0.008, 28)),
+  (0.255, ellipse_ring(0.052, 0.050,  0.269, -0.007, 28)),
+  (0.310, ellipse_ring(0.056, 0.054,  0.272, -0.005, 28)),
+  (0.365, ellipse_ring(0.059, 0.057,  0.270, -0.003, 28)),
+  (0.400, ellipse_ring(0.060, 0.058,  0.268, -0.001, 28)),
+  (0.425, ellipse_ring(0.060, 0.058,  0.266,  0.000, 28)),
+  (0.455, ellipse_ring(0.060, 0.058,  0.260,  0.000, 28)),
+  (0.500, ellipse_ring(0.059, 0.058,  0.249,  0.000, 28)),
+  (0.550, ellipse_ring(0.058, 0.058,  0.234,  0.000, 28)),
+  (0.605, ellipse_ring(0.059, 0.059,  0.205,  0.000, 28)),
+  (0.655, ellipse_ring(0.060, 0.060,  0.172,  0.000, 28))
+])
+  | smooth(55)
+  | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78)
+  | group("rig/arm_L")
+
+# Snug, tightly overlapping criss-cross forearm cloth bandages (9 strips per arm)
+def make_wrap_band(r, h, tilt_x, tilt_y, cx, cy, cz) = pipe(r + 0.009, r - 0.005, h)
+  | bevel(outer_rim, 0.003, segs=1)
+  | rot(tilt_x, tilt_y, 0)
+  | move(cx, cy, cz)
+  | smooth(42)
+
+wrap_R_1 = make_wrap_band(0.049, 0.030,   8,  6, -0.265, -0.008, 0.222) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_R")
+wrap_R_2 = make_wrap_band(0.052, 0.032,  -7, -5, -0.268, -0.007, 0.246) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_R")
+wrap_R_3 = make_wrap_band(0.055, 0.032,  10,  6, -0.270, -0.006, 0.270) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_R")
+wrap_R_4 = make_wrap_band(0.058, 0.033,  -9, -6, -0.272, -0.005, 0.295) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_R")
+wrap_R_5 = make_wrap_band(0.059, 0.033,   8,  8, -0.272, -0.004, 0.320) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_R")
+wrap_R_6 = make_wrap_band(0.060, 0.033,  -8, -5, -0.270, -0.003, 0.345) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_R")
+wrap_R_7 = make_wrap_band(0.060, 0.032,   9,  6, -0.269, -0.002, 0.370) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_R")
+wrap_R_8 = make_wrap_band(0.060, 0.031,  -7, -5, -0.267, -0.001, 0.394) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_R")
+wrap_R_9 = make_wrap_band(0.060, 0.028,   6,  5, -0.265,  0.000, 0.416) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_R")
+
+wrap_L_1 = make_wrap_band(0.049, 0.030,   8, -6,  0.265, -0.008, 0.222) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_L")
+wrap_L_2 = make_wrap_band(0.052, 0.032,  -7,  5,  0.268, -0.007, 0.246) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_L")
+wrap_L_3 = make_wrap_band(0.055, 0.032,  10, -6,  0.270, -0.006, 0.270) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_L")
+wrap_L_4 = make_wrap_band(0.058, 0.033,  -9,  6,  0.272, -0.005, 0.295) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_L")
+wrap_L_5 = make_wrap_band(0.059, 0.033,   8, -8,  0.272, -0.004, 0.320) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_L")
+wrap_L_6 = make_wrap_band(0.060, 0.033,  -8,  5,  0.270, -0.003, 0.345) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_L")
+wrap_L_7 = make_wrap_band(0.060, 0.032,   9, -6,  0.269, -0.002, 0.370) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_L")
+wrap_L_8 = make_wrap_band(0.060, 0.031,  -7,  5,  0.267, -0.001, 0.394) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/arm_L")
+wrap_L_9 = make_wrap_band(0.060, 0.028,   6, -5,  0.265,  0.000, 0.416) | mat("bandage_cream", color=(0.69, 0.65, 0.56), roughness=0.90) | group("rig/arm_L")
+
+# Smooth sculpted stylized hands (clean contoured palm + curled finger mitt + tucked inner thumb!)
+def build_hand(sx) = loft([
+  (0.100, ellipse_ring(0.018, 0.024, sx * 0.260, -0.010, 20)),
+  (0.125, ellipse_ring(0.028, 0.036, sx * 0.268, -0.010, 20)),
+  (0.165, ellipse_ring(0.036, 0.038, sx * 0.268, -0.010, 20)),
+  (0.205, ellipse_ring(0.042, 0.040, sx * 0.264, -0.009, 20))
+])
+  | add(loft([
+      (0.128, ellipse_ring(0.011, 0.012, sx * 0.236, -0.022, 16)),
+      (0.152, ellipse_ring(0.016, 0.017, sx * 0.242, -0.022, 16)),
+      (0.180, ellipse_ring(0.019, 0.019, sx * 0.252, -0.016, 16))
+    ]))
+  | smooth(55)
+
+hand_R = build_hand(-1) | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78) | group("rig/hand_R")
+hand_L = build_hand( 1) | mat("skin_moss", color=(0.70, 0.74, 0.48), roughness=0.78) | group("rig/hand_L")
+
+# ============================================================================
+# 6. WAIST BELT, BUCKLE, SATCHEL POUCH, & 3 SILVER VIALS
+# ============================================================================
+
+belt_strap = sheet([
+  [(0.190 * cos(2*pi*i/48), 0.154 * sin(2*pi*i/48), 0.334) for i in range(48)],
+  [(0.195 * cos(2*pi*i/48), 0.159 * sin(2*pi*i/48), 0.365) for i in range(48)],
+  [(0.192 * cos(2*pi*i/48), 0.156 * sin(2*pi*i/48), 0.396) for i in range(48)]
+], t=0.022, closed=true)
+  | smooth(40)
+  | mat("leather_brown", color=(0.40, 0.24, 0.17), roughness=0.62)
+  | group("rig/spine")
+
+_belt_loop_proto = box(0.020, 0.028, 0.072) | bevel(all, 0.004, segs=1)
+  | mat("leather_dark", color=(0.28, 0.16, 0.11), roughness=0.68)
+
+belt_loop_1 = _belt_loop_proto | rot(0, 0,  22) | move(-0.086, -0.150, 0.365) | group("rig/spine")
+belt_loop_2 = _belt_loop_proto | rot(0, 0,  48) | move(-0.154, -0.109, 0.365) | group("rig/spine")
+belt_loop_3 = _belt_loop_proto | rot(0, 0, -22) | move( 0.086, -0.150, 0.365) | group("rig/spine")
+belt_loop_4 = _belt_loop_proto | rot(0, 0, -48) | move( 0.154, -0.109, 0.365) | group("rig/spine")
+belt_loop_5 = _belt_loop_proto | rot(0, 0,  20) | move( 0.078,  0.151, 0.365) | group("rig/spine")
+belt_loop_6 = _belt_loop_proto | rot(0, 0, -20) | move(-0.078,  0.151, 0.365) | group("rig/spine")
+
+belt_buckle_frame = torus(0.042, 0.011)
+  | scale(1.30, 0.94, 0.72)
+  | rot(90, 0, 0)
+  | move(0.0, -0.171, 0.365)
+  | smooth(50)
+  | mat("metal_steel", color=(0.71, 0.73, 0.77), metallic=0.78, roughness=0.30)
+  | group("rig/spine")
+
+belt_buckle_center = box(0.022, 0.020, 0.074)
+  | bevel(all, 0.004, segs=1)
+  | move(0.0, -0.173, 0.365)
+  | mat("leather_dark", color=(0.30, 0.18, 0.13), roughness=0.64)
+  | group("rig/spine")
+
+belt_buckle_pin = cyl(0.0045, 0.048, axis=x)
+  | move(-0.014, -0.178, 0.365)
+  | mat("metal_steel", color=(0.73, 0.75, 0.79), metallic=0.82, roughness=0.28)
+  | group("rig/spine")
+
+# Rounded Leather Belt Pouch on Viewer's Left (-X = Character Right, rig/pouch_R)
+pouch_body = sphere(0.058)
+  | scale(1.06, 0.54, 0.98)
+  | rot(7, 0, 22)
+  | move(-0.100, -0.174, 0.278)
+  | smooth(50)
+  | mat("leather_brown", color=(0.41, 0.24, 0.17), roughness=0.60)
+  | group("rig/pouch_R")
+
+# Clean smooth draped rounded leather top flap (no rough bisect cut!)
+pouch_flap = sphere(0.054)
+  | scale(1.02, 0.42, 0.62)
+  | rot(12, 0, 22)
+  | move(-0.106, -0.186, 0.302)
+  | smooth(50)
+  | mat("leather_dark", color=(0.32, 0.18, 0.12), roughness=0.64)
+  | group("rig/pouch_R")
+
+pouch_clasp = box(0.015, 0.014, 0.055) | bevel(all, 0.003, segs=1)
+  | add(cyl(0.0085, 0.015, axis=y) | move(0, -0.005, -0.014))
+  | rot(10, 0, 22)
+  | move(-0.112, -0.204, 0.286)
+  | mat("leather_dark", color=(0.24, 0.13, 0.09), roughness=0.58)
+  | group("rig/pouch_R")
+
+pouch_hanger = box(0.030, 0.020, 0.046) | bevel(all, 0.004, segs=1)
+  | rot(6, 0, 22)
+  | move(-0.096, -0.168, 0.335)
+  | mat("leather_dark", color=(0.30, 0.18, 0.13), roughness=0.64)
+  | group("rig/pouch_R")
+
+# Three Crisp Vertical Pale-Silver Canisters / Vials on Viewer's Right (+X = Character Left, rig/vials_L)
+def make_vial_body(px, py, pz, rz_deg) = box(0.032, 0.026, 0.088)
+  | bevel(all, 0.006, segs=1)
+  | rot(6, -5, rz_deg)
+  | move(px, py, pz)
+  | smooth(45)
+
+def make_vial_cap(px, py, pz, rz_deg) = box(0.034, 0.028, 0.016)
+  | bevel(all, 0.003, segs=1)
+  | add(box(0.014, 0.016, 0.030) | move(0, 0.006, 0.018))
+  | rot(6, -5, rz_deg)
+  | move(px, py, pz + 0.044)
+
+vial_1 = make_vial_body(0.068, -0.168, 0.282, -14) | mat("vial_silver", color=(0.81, 0.81, 0.86), metallic=0.42, roughness=0.32) | group("rig/vials_L")
+vial_2 = make_vial_body(0.110, -0.152, 0.287, -28) | mat("vial_silver", color=(0.81, 0.81, 0.86), metallic=0.42, roughness=0.32) | group("rig/vials_L")
+vial_3 = make_vial_body(0.150, -0.126, 0.295, -43) | mat("vial_silver", color=(0.81, 0.81, 0.86), metallic=0.42, roughness=0.32) | group("rig/vials_L")
+
+vial_cap_1 = make_vial_cap(0.068, -0.168, 0.282, -14) | mat("leather_dark", color=(0.28, 0.20, 0.18), roughness=0.55) | group("rig/vials_L")
+vial_cap_2 = make_vial_cap(0.110, -0.152, 0.287, -28) | mat("leather_dark", color=(0.28, 0.20, 0.18), roughness=0.55) | group("rig/vials_L")
+vial_cap_3 = make_vial_cap(0.150, -0.126, 0.295, -43) | mat("leather_dark", color=(0.28, 0.20, 0.18), roughness=0.55) | group("rig/vials_L")
+
+# ============================================================================
+# 7. SURFACE-CONFORMING CROSS-CHEST LEATHER HARNESS / BALDRIC (rig/chest)
+# Analytically wraps right on the exact elliptical outer surface of tunic_upper
+# (+13mm proud) so the bold X-harness reads 100% cleanly across front & back
+# with ZERO clipping!
+# ============================================================================
+
+# Exact outer ellipse radius of tunic_upper as a function of height z (in [0.46, 0.74])
+# Snugger wrap at ribs so straps hug seamlessly under the sleeves!
+def torso_x(t, z, off=0.008) = (0.203 - 0.148 * (z - 0.48) + off) * cos(t)
+def torso_y(t, z, off=0.008) = (0.162 - 0.118 * (z - 0.48) + off) * sin(t)
+
+_strap_prof = [(-0.022, -0.007), (0.022, -0.007), (0.022, 0.007), (-0.022, 0.007)]
+
+# Strap A (Front): Right Shoulder (-X, theta=-136 deg, z=0.728) -> across chest -> Left Rib (+X, theta=-12 deg, z=0.495)
+_path_strap_a_front = [
+  (
+    torso_x((-136.0 + 124.0 * i / 28.0) * pi / 180.0, 0.728 - 0.233 * i / 28.0, 0.007),
+    torso_y((-136.0 + 124.0 * i / 28.0) * pi / 180.0, 0.728 - 0.233 * i / 28.0, 0.007),
+    0.728 - 0.233 * i / 28.0
+  )
+  for i in range(29)
+]
+
+# Strap A (Back): wraps from Left Rib across back (+Y) up to Right Shoulder
+_path_strap_a_back = [
+  (
+    torso_x((-12.0 + 148.0 * i / 28.0) * pi / 180.0, 0.495 + 0.233 * i / 28.0, 0.007),
+    torso_y((-12.0 + 148.0 * i / 28.0) * pi / 180.0, 0.495 + 0.233 * i / 28.0, 0.007),
+    0.495 + 0.233 * i / 28.0
+  )
+  for i in range(29)
+]
+
+harness_strap_a_front = sweep(_strap_prof, _path_strap_a_front)
+  | smooth(35) | mat("leather_brown", color=(0.42, 0.25, 0.17), roughness=0.58) | group("rig/chest")
+harness_strap_a_back = sweep(_strap_prof, _path_strap_a_back)
+  | smooth(35) | mat("leather_brown", color=(0.42, 0.25, 0.17), roughness=0.58) | group("rig/chest")
+
+# Strap B (Front): Left Shoulder (+X, theta=-44 deg, z=0.728) -> OVER Strap A at chest -> Right Rib (-X, theta=-168 deg, z=0.495)
+_path_strap_b_front = [
+  (
+    torso_x((-44.0 - 124.0 * i / 28.0) * pi / 180.0, 0.728 - 0.233 * i / 28.0, 0.013),
+    torso_y((-44.0 - 124.0 * i / 28.0) * pi / 180.0, 0.728 - 0.233 * i / 28.0, 0.013),
+    0.728 - 0.233 * i / 28.0
+  )
+  for i in range(29)
+]
+
+# Strap B (Back): wraps from Right Rib across back (+Y) up to Left Shoulder
+_path_strap_b_back = [
+  (
+    torso_x((192.0 - 148.0 * i / 28.0) * pi / 180.0, 0.495 + 0.233 * i / 28.0, 0.011),
+    torso_y((192.0 - 148.0 * i / 28.0) * pi / 180.0, 0.495 + 0.233 * i / 28.0, 0.011),
+    0.495 + 0.233 * i / 28.0
+  )
+  for i in range(29)
+]
+
+harness_strap_b_front = sweep(_strap_prof, _path_strap_b_front)
+  | smooth(35) | mat("leather_brown", color=(0.44, 0.26, 0.18), roughness=0.58) | group("rig/chest")
+harness_strap_b_back = sweep(_strap_prof, _path_strap_b_back)
+  | smooth(35) | mat("leather_brown", color=(0.44, 0.26, 0.18), roughness=0.58) | group("rig/chest")
+
+# Shoulder cap connectors bridging front and back straps cleanly on shoulders outside collar
+_sh_r_path = bezier([(-0.128, -0.095, 0.726), (-0.155, 0.000, 0.734), (-0.128, 0.095, 0.726)], segs=12)
+_sh_l_path = bezier([( 0.128, -0.095, 0.726), ( 0.155, 0.000, 0.734), ( 0.128, 0.095, 0.726)], segs=12)
+harness_sh_R = sweep(_strap_prof, _sh_r_path) | smooth(35) | mat("leather_brown", color=(0.42, 0.25, 0.17), roughness=0.58) | group("rig/chest")
+harness_sh_L = sweep(_strap_prof, _sh_l_path) | smooth(35) | mat("leather_brown", color=(0.44, 0.26, 0.18), roughness=0.58) | group("rig/chest")
+
+# Central Silver Oval Ring Buckle right at the front X-crossing (slightly +X of center, matching sketch!)
+# At z=0.618: torso_y(-80 deg, 0.618, 0.018) ≈ -0.164 -> place ring cleanly at y = -0.172
+harness_center_ring = torus(0.028, 0.0065)
+  | scale(1.16, 0.92, 0.85)
+  | rot(86, -12, -12)
+  | move(0.032, -0.174, 0.625)
+  | smooth(50)
+  | mat("metal_steel", color=(0.73, 0.75, 0.80), metallic=0.82, roughness=0.26)
+  | group("rig/chest")
+
+# Folded leather knot tab + dangling strap tail hanging from central ring
+_tail_path = bezier([
+  (0.038, -0.176, 0.628),
+  (0.082, -0.168, 0.650),
+  (0.068, -0.178, 0.602),
+  (0.066, -0.182, 0.532),
+  (0.068, -0.182, 0.480)
+], segs=20)
+
+harness_tail = sweep([(-0.015, -0.006), (0.015, -0.006), (0.015, 0.006), (-0.015, 0.006)], _tail_path)
+  | smooth(35)
+  | mat("leather_dark", color=(0.35, 0.21, 0.14), roughness=0.62)
+  | group("rig/chest")
+
+# Small square silver adjuster buckle sitting cleanly on upper-left (-X) chest strap!
+# On Strap A at i=7 (t=-104 deg, z=0.674): x = -0.045, y = -0.148; at i=5 (t=-113 deg, z=0.691): x = -0.075, y = -0.139
+harness_buckle_R = box(0.044, 0.014, 0.050)
+  | cut(box(0.028, 0.040, 0.034))
+  | bevel(all, 0.0025, segs=1)
+  | rot(10, -40, 26)
+  | move(-0.075, -0.144, 0.688)
+  | mat("metal_steel", color=(0.73, 0.75, 0.80), metallic=0.82, roughness=0.26)
+  | group("rig/chest")
+
+# ============================================================================
+# 8. GIANT GREATSWORD & BANDAGED SCABBARD ACROSS BACK (rig/scabbard, rig/sword)
+# Snugger against back (SW_CY = 0.192), exact 13 deg tilt matching sketch!
+# ============================================================================
+
+SW_ANG = -13.0
+SW_CX = 0.285
+SW_CY = 0.192
+SW_CZ = 0.678
+
+# Tight fitted back leather scabbard-mount straps (ZERO floating torus rings!)
+def make_scab_mount(sx) = box(0.030, 0.064, 0.128)
+  | bevel(all, 0.006, segs=1)
+  | move(sx, -0.008, 0)
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+
+scabbard_loop_1 = make_scab_mount(-0.375) | mat("leather_dark", color=(0.32, 0.19, 0.13), roughness=0.65) | group("rig/scabbard")
+scabbard_loop_2 = make_scab_mount(-0.195) | mat("leather_dark", color=(0.32, 0.19, 0.13), roughness=0.65) | group("rig/scabbard")
+
+# --- 8A. SCABBARD (rig/scabbard) ---
+def scab_hex(w, t) = [
+  ( w * 0.50,  0.000),
+  ( w * 0.38,  t * 0.50),
+  (-w * 0.38,  t * 0.50),
+  (-w * 0.50,  0.000),
+  (-w * 0.38, -t * 0.50),
+  ( w * 0.38, -t * 0.50)
+]
+
+scabbard_body = loft([
+  (-1.020, scab_hex(0.088, 0.040)),
+  (-0.720, scab_hex(0.100, 0.044)),
+  (-0.350, scab_hex(0.110, 0.046)),
+  (-0.018, scab_hex(0.116, 0.048))
+])
+  | rot(0, 90, 0)
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+  | smooth(30)
+  | mat("scabbard_teal", color=(0.28, 0.41, 0.38), roughness=0.76)
+  | group("rig/scabbard")
+
+# Sleek armored steel chape tip fitting (-X end of scabbard)
+scabbard_chape = loft([
+  (-1.125, ellipse_ring(0.016, 0.009, 0, 0, 16)),
+  (-1.090, ellipse_ring(0.040, 0.020, 0, 0, 16)),
+  (-1.035, scab_hex(0.096, 0.046)),
+  (-0.935, scab_hex(0.100, 0.048))
+])
+  | add(loft([
+      (-0.948, scab_hex(0.106, 0.052)),
+      (-0.924, scab_hex(0.106, 0.052))
+    ]))
+  | rot(0, 90, 0)
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+  | smooth(35)
+  | mat("metal_steel", color=(0.70, 0.72, 0.77), metallic=0.78, roughness=0.30)
+  | group("rig/scabbard")
+
+# Metal throat locket right beside crossguard
+scabbard_locket = loft([
+  (-0.072, scab_hex(0.122, 0.053)),
+  (-0.016, scab_hex(0.124, 0.054))
+])
+  | rot(0, 90, 0)
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+  | mat("metal_steel", color=(0.69, 0.71, 0.76), metallic=0.78, roughness=0.30)
+  | group("rig/scabbard")
+
+# Tightly fitted scabbard cloth bandage wraps (exposed on viewer's left, matching sketch!)
+def make_scab_wrap(sx, tilt, h_w) = box(0.032, 0.050, h_w)
+  | bevel(all, 0.004, segs=1)
+  | rot(0, tilt, 0)
+  | move(sx, 0, 0)
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+
+scab_wrap_1 = make_scab_wrap(-0.885,  13, 0.100) | mat("bandage_cream", color=(0.70, 0.66, 0.57), roughness=0.90) | group("rig/scabbard")
+scab_wrap_2 = make_scab_wrap(-0.842, -10, 0.102) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/scabbard")
+scab_wrap_3 = make_scab_wrap(-0.742,  11, 0.106) | mat("bandage_cream", color=(0.70, 0.66, 0.57), roughness=0.90) | group("rig/scabbard")
+scab_wrap_4 = make_scab_wrap(-0.698, -13, 0.107) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/scabbard")
+scab_wrap_5 = make_scab_wrap(-0.654,   9, 0.108) | mat("bandage_cream", color=(0.70, 0.66, 0.57), roughness=0.90) | group("rig/scabbard")
+scab_wrap_6 = make_scab_wrap(-0.610, -11, 0.110) | mat("bandage_shade", color=(0.58, 0.54, 0.46), roughness=0.90) | group("rig/scabbard")
+scab_wrap_7 = make_scab_wrap(-0.566,  14, 0.111) | mat("bandage_cream", color=(0.70, 0.66, 0.57), roughness=0.90) | group("rig/scabbard")
+
+# --- 8B. DRAWABLE FULL STEEL GREATSWORD (rig/sword) ---
+def blade_diamond(w, t) = [
+  ( w * 0.50,  0.000),
+  ( 0.000,     t * 0.50),
+  (-w * 0.50,  0.000),
+  ( 0.000,    -t * 0.50)
+]
+
+sword_blade = loft([
+  (-1.005, blade_diamond(0.008, 0.004)),
+  (-0.880, blade_diamond(0.068, 0.015)),
+  (-0.450, blade_diamond(0.078, 0.018)),
+  ( 0.005, blade_diamond(0.084, 0.020))
+])
+  | rot(0, 90, 0)
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+  | mat("blade_steel", color=(0.78, 0.81, 0.86), metallic=0.92, roughness=0.20)
+  | group("rig/sword")
+
+sword_crossguard = box(0.028, 0.034, 0.254)
+  | bevel(all, 0.005, segs=1)
+  | add(box(0.036, 0.040, 0.028, at=(0, 0,  0.120)) | bevel(all, 0.004, segs=1))
+  | add(box(0.036, 0.040, 0.028, at=(0, 0, -0.120)) | bevel(all, 0.004, segs=1))
+  | add(box(0.054, 0.044, 0.086, at=(-0.008, 0, 0)) | bevel(all, 0.005, segs=1))
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+  | mat("metal_steel", color=(0.72, 0.74, 0.79), metallic=0.84, roughness=0.26)
+  | group("rig/sword")
+
+sword_grip = cyl(0.0170, 0.305, segs=24, axis=x)
+  | scale(1.0, 0.86, 1.08)
+  | move(0.165, 0, 0)
+  | add(torus(0.0205, 0.0058) | rot(0, 90, 0) | move(0.168, 0, 0))
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+  | smooth(45)
+  | mat("hilt_grip", color=(0.24, 0.20, 0.18), roughness=0.72)
+  | group("rig/sword")
+
+_grip_ring_proto = torus(0.0180, 0.0030) | rot(0, 90, 0)
+  | mat("leather_dark", color=(0.31, 0.26, 0.23), roughness=0.68)
+
+inst(_grip_ring_proto,
+  at=[(SW_CX + (0.042 + 0.024 * i) * cos(13 * pi / 180), SW_CY, SW_CZ + (0.042 + 0.024 * i) * sin(13 * pi / 180)) for i in range(11)],
+  rot=[(0, SW_ANG, 0) for i in range(11)],
+  group="rig/sword",
+  name="grip_rib"
+)
+
+# Sculpted Ornate Curled-Scroll / Teardrop Pommel (sleek forged profile)
+sword_pommel = extrude2d([
+  (0.302, -0.019),
+  (0.336, -0.027),
+  (0.372, -0.022),
+  (0.398,  0.004),
+  (0.398,  0.034),
+  (0.376,  0.052),
+  (0.344,  0.048),
+  (0.326,  0.026),
+  (0.302,  0.021)
+], -0.016, 0.016)
+  | bevel(all, 0.005, segs=1)
+  | rot(90, 0, 0)
+  | add(cyl(0.016, 0.038, axis=y) | move(0.362, 0, 0.016))
+  | rot(0, SW_ANG, 0)
+  | move(SW_CX, SW_CY, SW_CZ)
+  | smooth(45)
+  | mat("metal_steel", color=(0.72, 0.74, 0.79), metallic=0.84, roughness=0.26)
+  | group("rig/sword")

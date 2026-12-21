@@ -16,8 +16,8 @@ Watertight 1:1 3D character replicas sculpted from 2D concept sketches using **[
 | :---: | :---: | :---: |
 | ![Frog Druid Sketch](./sketch/Screenshot%202026-12-21%20152141.png) | ![Frog Druid Front](./renders_frog/front.png) | ![Frog Druid Quad](./renders_frog/quad.png) |
 
-- **110 Watertight Parts + 89 Instances (`WT=ok, NM=0, B=0`, 74,186 tris)**: Broad amphibian cranium with bulging golden-eyed lidded sockets & horizontal pupils, warm cream vocal throat sac, 3D raised druidic spiral tattoos across neck/chest/shoulder/bicep, asymmetrical white cloth chest wraps, stitched russet leather baldric sash & herb pouch with dangling acorns, golden ring belt buckle, silver pointed loin guard, 3 clustered hip acorns with caps, 3-tier jagged 3D green leaf skirt beneath hand-stitched overlapping leather hide aprons, asymmetric right ankle wrap, large webbed frog feet with golden suction toe pads, and a gnarled root staff with 3 broad flowing tattered cloth streamers, glowing emissive amber crystal, and 6 floating magic embers.
-- **28-Bone Skeletal Rig & 4 Clips**: Includes living **`throat_sac`** pulse bone, hand-locked **`staff`** bone, flowing **`staff_ribbon_1`/`2`**, orbiting **`crystal_motes`**, curling **`fingers_R`**, and dangling **`acorns_R`** / **`herb_bag_L`**. Animations: `Idle_Shaman`, `Walk_Stalk`, `Cast_Spell`, `Frog_Leap`.
+- **High-Detail Organic Sculpt & Procedural PBR Textures (`23 PBR SkinnedMeshes`, 493k tris)**: Digitally sculpted amphibian head with heavy hooded eyelids and wet glossy golden-amber irises with crisp horizontal bean pupils, warm cream vocal throat sac, seamless calligraphic druidic spiral tattoos across neck/chest/shoulder/bicep, tailored SDF-conformed woven linen diagonal chest wraps & flush criss-cross arm/shin bandages, hand-stitched russet leather baldric sash & rumpled herb pouch, dark mahogany waist belt with carved concentric bone medallion buckle, silver-grey fur pelt loin tab, 6 two-tone cinnamon-and-cream seed gourds with wooden cork spouts, draped weathered hand-stitched suede hide aprons over 96 curved 3D veined botanical reed/willow leaves, sleek 3-fingered webbed amphibian hands with golden pads, large splayed webbed feet with bony inner ankle spurs, and a multi-strand braided gnarled driftwood staff with carved spiral wood whorls, tight irregular tan cloth binding, 3 broad tattered notched ribbons, root-clasped translucent glowing raw-amber crystal, and 5 floating magic droplets.
+- **28-Bone Skeletal Rig & 4 Clips**: Includes living **`throat_sac`** pulse bone, hand-locked **`staff`** bone, billowing **`staff_ribbon_1`/`2`**, orbiting **`crystal_motes`**, curling **`fingers_R`**, and swinging **`acorns_R`** / **`herb_bag_L`**. Animations: `Idle_Shaman`, `Walk_Stalk`, `Cast_Spell`, `Frog_Leap`. Rendered with Three.js `RoomEnvironment` PBR image-based lighting.
 
 ---
 
@@ -34,11 +34,10 @@ Watertight 1:1 3D character replicas sculpted from 2D concept sketches using **[
 
 ## Rebuild From Source
 ```bash
-# Frog Druid
-sculta eval --strict --scene --out frog_druid_sculta.glb frog_druid.sculta
-node rig_frog_druid.mjs
+# Frog Druid (High-Detail Organic Sculpt + Procedural PBR + 28-Bone glTF Rig)
+python sculpt_frog/assemble_rig_frog.py
 
-# Mushroom Warrior
+# Mushroom Warrior (Sculta + 25-Bone glTF Rig)
 sculta eval --strict --scene --out mushroom_knight_sculta.glb mushroom_knight.sculta
 node rig_character.mjs
 ```

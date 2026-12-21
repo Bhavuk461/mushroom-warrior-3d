@@ -2,3 +2,6 @@
 Thumbs.db
 node_modules/
 *.log
+__pycache__/
+sculpt_frog/preview_*.glb
+sculpt_frog/refs/

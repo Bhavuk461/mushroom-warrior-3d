@@ -203,17 +203,18 @@
     import * as THREE from "three";
     import { OrbitControls } from "three/addons/controls/OrbitControls.js";
     import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
     const CHARACTERS = {
       frog: {
         title: "Frog Druid",
         glb: "./frog_druid_rigged.glb",
         sketch: "./sketch/Screenshot%202026-12-21%20152141.png",
-        amberLightPos: [0.33, 1.74, 0.08],
+        amberLightPos: [0.334, 1.745, 0.052],
         cams: [
           { id: "front",   label: "Sketch Front (1:1)", pos: [0.05, 0.98, 3.65], target: [0.04, 0.90, 0] },
           { id: "hero",    label: "3/4 Hero",           pos: [1.75, 1.18, 2.95], target: [0.04, 0.90, 0] },
-          { id: "closeup", label: "Head & Tattoos",     pos: [0.35, 1.48, 1.38], target: [0.02, 1.42, 0] },
+          { id: "closeup", label: "Head & Tattoos",     pos: [0.16, 1.44, 1.25], target: [0.02, 1.40, 0] },
           { id: "back",    label: "Back View",          pos: [-0.25, 1.02, -3.55], target: [0.04, 0.90, 0] },
           { id: "side",    label: "Side",               pos: [3.40, 0.98, 0.15], target: [0.04, 0.90, 0] },
         ],
@@ -331,10 +332,14 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
 
-    const hemi = new THREE.HemisphereLight(0xf6f9f2, 0x3b4238, 1.05);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.58;
+
+    const hemi = new THREE.HemisphereLight(0xf6f9f2, 0x3b4238, 0.85);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff9ec, 1.85);
+    const keyLight = new THREE.DirectionalLight(0xfff9ec, 1.65);
     keyLight.position.set(2.4, 4.0, 3.0);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);

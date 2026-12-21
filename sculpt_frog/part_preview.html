@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Part Sculpt Inspector</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; background: #181e22; overflow: hidden; font-family: system-ui, sans-serif; color: #e8eee9; }
+    #wrap { display: flex; width: 100%; height: 100%; }
+    #vp { flex: 1; position: relative; }
+    #refpane { width: 380px; background: #12171a; border-left: 1px solid #35453d; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    #refpane h4 { font-size: 12px; color: #a8be78; text-transform: uppercase; letter-spacing: 0.08em; }
+    #refpane img { width: 100%; max-height: 75vh; object-fit: contain; background: #fff; border-radius: 8px; }
+    #info { position: absolute; top: 10px; left: 10px; background: rgba(16,20,24,0.85); padding: 6px 10px; border-radius: 8px; font-size: 12px; border: 1px solid #3c4d44; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="wrap">
+    <div id="vp"><div id="info">Loading part...</div></div>
+    <div id="refpane">
+      <h4>Reference Sketch Crop</h4>
+      <img id="refimg" src="" alt="Reference" />
+    </div>
+  </div>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+    const params = new URLSearchParams(window.location.search);
+    const glbUrl = params.get("glb") || "./preview_head.glb";
+    const refUrl = params.get("ref") || "";
+    const angle = params.get("angle") || "front";
+    if (refUrl) document.getElementById("refimg").src = refUrl;
+    else document.getElementById("refpane").style.display = "none";
+
+    const vp = document.getElementById("vp");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1b2226);
+
+    const camera = new THREE.PerspectiveCamera(32, vp.clientWidth / vp.clientHeight, 0.01, 20);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(vp.clientWidth, vp.clientHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    vp.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.65;
+
+    const key = new THREE.DirectionalLight(0xfff8ea, 1.8);
+    key.position.set(1.8, 2.8, 2.4);
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0xcbe2f0, 0.65);
+    fill.position.set(-2.2, 1.4, 1.6);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xe6f5cf, 0.85);
+    rim.position.set(-0.5, 1.8, -2.5);
+    scene.add(rim);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    new GLTFLoader().load(glbUrl, (gltf) => {
+      scene.add(gltf.scene);
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const dist = Math.max(size.x, size.y, size.z) * 2.55;
+
+      if (angle === "threequarter") {
+        camera.position.set(center.x + dist * 0.52, center.y + dist * 0.12, center.z + dist * 0.86);
+      } else if (angle === "side") {
+        camera.position.set(center.x + dist, center.y, center.z);
+      } else if (angle === "back") {
+        camera.position.set(center.x, center.y, center.z - dist);
+      } else {
+        camera.position.set(center.x, center.y, center.z + dist);
+      }
+      controls.target.copy(center);
+      controls.update();
+
+      let tris = 0;
+      gltf.scene.traverse((o) => {
+        if (o.isMesh) tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
+      });
+      document.getElementById("info").textContent = `${glbUrl} · ${angle} · ${Math.round(tris).toLocaleString()} tris`;
+      window.__PART_READY__ = true;
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

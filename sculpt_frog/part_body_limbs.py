@@ -150,14 +150,23 @@ def build_torso_and_tattoos():
     sp_bic_R = spiral_pts(-0.184, 1.198, 0.024, 1.65, start_ang=0.5, ccw=False)
 
     for pts, r0, r1 in [
-        (vine_main, 0.0032, 0.0054),
-        (sp_top,    0.0028, 0.0048),
-        (sp_twin1,  0.0029, 0.0050),
-        (sp_twin2,  0.0028, 0.0049),
-        (sp_sh_L,   0.0032, 0.0054),
-        (sp_bic_R,  0.0030, 0.0052),
+        (vine_main, 0.0034, 0.0056),
+        (sp_top,    0.0030, 0.0050),
+        (sp_twin1,  0.0030, 0.0052),
+        (sp_twin2,  0.0030, 0.0050),
+        (sp_sh_L,   0.0034, 0.0056),
+        (sp_bic_R,  0.0032, 0.0054),
     ]:
-        paint_curve_2d(verts, srgb, front_roi, pts, r0, r1, ink, strength=0.92)
+        paint_curve_2d(verts, srgb, front_roi, pts, r0, r1, ink, strength=0.96)
+
+    # Hand-inked 2D collar/sternum/armpit sketch hatching lines from ref_chest_wraps.png!
+    sternum_line = [(-0.004, 1.245 + 0.052 * (k / 19.0)) for k in range(20)]
+    clav_l = [(0.082 + 0.058 * (k / 15.0), 1.356 - 0.010 * (k / 15.0)) for k in range(16)]
+    armpit_l = [(0.118 + 0.072 * (k / 19.0), 1.248 + 0.024 * (k / 19.0)) for k in range(20)]
+    sh_hatch1 = [(0.192 + 0.022 * (k / 9.0), 1.300 - 0.020 * (k / 9.0)) for k in range(10)]
+    sh_hatch2 = [(0.198 + 0.020 * (k / 9.0), 1.290 - 0.018 * (k / 9.0)) for k in range(10)]
+    for h_pts, stg in [(sternum_line, 0.86), (clav_l, 0.72), (armpit_l, 0.84), (sh_hatch1, 0.75), (sh_hatch2, 0.70)]:
+        paint_curve_2d(verts, srgb, front_roi, h_pts, 0.0020, 0.0038, ink, strength=stg)
 
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
     return {
@@ -249,13 +258,16 @@ def build_right_arm_and_hand():
     mottle = 0.5 + 0.25 * np.sin(vx * 70 + vy * 55 + vz * 65) + 0.15 * np.cos(vx * 130 - vy * 110)
     srgb = teal * (1.0 - 0.22 * mottle[:, None]) + teal_dk * (0.22 * mottle[:, None])
 
-    # Seamless organic teal-to-golden fingertip pad shading (ref_hands_arms.png!)
+    # Seamless organic teal-to-golden fingertip pad shading + crisp 2D comic ink hairline border (ref_hands_arms.png!)
     d_tip1 = np.sqrt((vx - t_tip[0]) ** 2 + ((vy - t_tip[1]) * 0.72) ** 2 + (vz - t_tip[2]) ** 2)
     d_tip2 = np.sqrt((vx - f1_tip[0]) ** 2 + ((vy - f1_tip[1]) * 0.68) ** 2 + (vz - f1_tip[2]) ** 2)
     d_tip3 = np.sqrt((vx - f2_tip[0]) ** 2 + ((vy - f2_tip[1]) * 0.65) ** 2 + (vz - f2_tip[2]) ** 2)
     d_tip_min = np.minimum(d_tip1, np.minimum(d_tip2, d_tip3))
-    pad_mask = 1.0 - smoothstep(0.014, 0.025, d_tip_min)
+    pad_mask = 1.0 - smoothstep(0.015, 0.023, d_tip_min)
+    pad_ink = smoothstep(0.016, 0.0195, d_tip_min) * (1.0 - smoothstep(0.0195, 0.024, d_tip_min))
+    ink_col = np.array([0.07, 0.09, 0.08], dtype=np.float32)
     srgb = srgb * (1.0 - pad_mask[:, None]) + gold_pad * pad_mask[:, None]
+    srgb = srgb * (1.0 - pad_ink[:, None] * 0.78) + ink_col * (pad_ink[:, None] * 0.78)
 
     # Subtle knuckle & palm crease darkening
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
@@ -451,13 +463,23 @@ def build_leg_and_foot(side=-1):
     mottle = 0.5 + 0.25 * np.sin(vx * 60 + vy * 45 + vz * 58) + 0.15 * np.cos(vx * 115 - vy * 92)
     srgb = teal * (1.0 - 0.24 * mottle[:, None]) + teal_dk * (0.24 * mottle[:, None])
 
-    # Crisp organic transition onto the 3 large golden oval toe pads!
+    # Crisp organic transition onto the 3 large golden oval toe pads + 2D ink border line (ref_feet_staff.png!)
     pad_m = np.zeros(len(verts), dtype=np.float32)
+    pad_ring = np.zeros(len(verts), dtype=np.float32)
     for px, py, pz, prx, prz in pad_centers:
         dp = np.sqrt(((vx - px) / (prx * 1.02)) ** 2 + ((vy - py) / 0.022) ** 2 + ((vz - pz) / (prz * 1.02)) ** 2)
-        pad_m = np.maximum(pad_m, 1.0 - smoothstep(0.86, 1.12, dp))
+        pad_m = np.maximum(pad_m, 1.0 - smoothstep(0.88, 1.06, dp))
+        pad_ring = np.maximum(pad_ring, smoothstep(0.86, 0.97, dp) * (1.0 - smoothstep(0.97, 1.12, dp)))
 
+    ink_f = np.array([0.07, 0.09, 0.08], dtype=np.float32)
     srgb = srgb * (1.0 - pad_m[:, None]) + gold_pad * pad_m[:, None]
+    srgb = srgb * (1.0 - pad_ring[:, None] * 0.80) + ink_f * (pad_ring[:, None] * 0.80)
+    # Subtle comic tendon & ankle-spur ink strokes on front of foot/shin (ref_feet_staff.png!)
+    shin_front = (vz > 0.012) & (vy > 0.025) & (vy < 0.24)
+    tendon_pts = [(cx + side * 0.008 * (k / 15.0), 0.042 + 0.095 * (k / 15.0)) for k in range(16)]
+    spur_ink = [(cx - side * (0.016 + 0.020 * (k / 9.0)), 0.062 - 0.026 * (k / 9.0)) for k in range(10)]
+    paint_curve_2d(verts, srgb, shin_front, tendon_pts, 0.0018, 0.0036, ink_f, strength=0.65)
+    paint_curve_2d(verts, srgb, shin_front, spur_ink, 0.0018, 0.0038, ink_f, strength=0.72)
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
 
     tag = "L" if side > 0 else "R"

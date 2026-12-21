@@ -91,228 +91,80 @@ def project_points_outward_from_torso(pts, target_offset=0.008):
 
 def make_chest_linen_pbr(size=1024):
     """
-    1024x1024 realistic unbleached woven linen cloth PBR set with:
-      - Hand-loomed warp & weft thread grain + slub variations
-      - Authentic overlapping diagonal shoulder-to-rib bandage strips + criss-cross waist strips
-      - Deep realistic ambient-occluded cloth crevices (NOT flat cartoon lines!)
+    1024x1024 2D Hand-Inked Comic/Illustrated Woven Linen PBR matching ref_chest_wraps.png 1:1!
+      - Bright crisp paper-white cloth bands (#F8F7F2) with subtle woven paper/linen grain
+      - Bold JET-BLACK (#090909) organic hand-inked wrap outlines with varying brush pressure
+      - Dramatic black ink shadow wedges & sharp tapered pen-stroke hatching tucked inside deep
+        diagonal folds, upper-left rib shadow pocket, right armpit, and waist belt tuck!
     """
     u = np.linspace(0.0, 1.0, size, dtype=np.float32)
     v = np.linspace(0.0, 1.0, size, dtype=np.float32)
-    # Note: image row 0 is v=0 (bottom waist) or v=1 (top)? In glTF UV (0,0) is TOP-LEFT of image!
-    # So row y_img corresponds to v_uv = y_img / (size - 1) directly!
-    uu, vv = np.meshgrid(u, v)  # shape (size, size): row=v, col=u
+    uu, vv = np.meshgrid(u, v)
 
-    # Fine hand-loomed warp & weft linen thread weave
     slub = fbm_2d(size, size, octaves=5, seed=101, tileable=True)
-    warp = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 170.0 + slub * 1.4)
-    weft = 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 150.0 - slub * 1.4)
+    slub2 = fbm_2d(size, size, octaves=6, seed=109, tileable=True)
+    warp = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 165.0 + slub * 1.4)
+    weft = 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 145.0 - slub * 1.4)
     weave = 0.55 * warp + 0.45 * weft
-    micro = fbm_2d(size, size, octaves=6, seed=107, tileable=True)
 
-    # Periodic horizontal angle theta in [-pi, pi], front center is u=0.5 (theta=0)
-    theta = (uu - 0.5) * 2.0 * np.pi
+    theta = (uu - 0.5) * 2.0 * np.pi  # 0 = front center, -pi/2 = right (-X), +pi/2 = left (+X)
 
-    # Layered overlapping cloth wrap bands matching ref_chest_wraps.png:
-    # 1. Upper diagonal sweep (from right shoulder -X down-left across chest)
-    ph_diag = vv * 6.4 + np.sin(theta) * 1.45 + 0.35 * np.cos(theta) + (slub - 0.5) * 0.22
-    frac_diag = ph_diag - np.floor(ph_diag)
-    # Asymmetric stepped cloth strip: soft arched pillow + crisp tucked-under edge shadow at frac ~ 0.0..0.10
-    step_diag = smoothstep(0.0, 0.14, frac_diag) * (1.0 - 0.18 * smoothstep(0.84, 1.0, frac_diag))
-    crevice_diag = 1.0 - smoothstep(0.0, 0.11, frac_diag)
+    # 1. Upper diagonal bandage wraps sweeping down-left from right shoulder (ref_chest_wraps.png!)
+    wob_u = (slub - 0.5) * 0.24 + (slub2 - 0.5) * 0.10
+    ph_diag = vv * 6.4 + np.sin(theta) * 1.45 + 0.35 * np.cos(theta) + wob_u
+    f_diag = ph_diag - np.floor(ph_diag)
+    step_diag = smoothstep(0.0, 0.14, f_diag) * (1.0 - 0.16 * smoothstep(0.86, 1.0, f_diag))
 
-    # 2. Lower criss-crossing waist bands (opposite + shallow diagonal angle)
-    ph_cross1 = vv * 5.2 - np.sin(theta) * 0.82 + 0.25 * np.cos(2.0 * theta) + (slub - 0.5) * 0.24
-    frac_c1 = ph_cross1 - np.floor(ph_cross1)
-    step_c1 = smoothstep(0.0, 0.15, frac_c1) * (1.0 - 0.16 * smoothstep(0.85, 1.0, frac_c1))
-    crevice_c1 = 1.0 - smoothstep(0.0, 0.11, frac_c1)
+    # Crisp hand-inked black outline right along every strip border (varying thickness via slub!)
+    line_w_d = 0.032 + 0.022 * slub2
+    ink_line_diag = 1.0 - smoothstep(line_w_d * 0.45, line_w_d, np.minimum(f_diag, 1.0 - f_diag))
+    # Tapered dark ink shadow wedge tucked beneath overlapping edge (feathered into sharp hatching strokes!)
+    hatch_d = smoothstep(0.32, 0.72, 0.5 + 0.5 * np.sin((vv * 58.0 + np.sin(theta) * 14.0) * np.pi + slub * 4.0))
+    wedge_d = (1.0 - smoothstep(0.0, 0.22 + 0.18 * hatch_d, f_diag)) * smoothstep(0.28, 0.75, 0.5 - 0.5 * np.sin(theta + 0.4))
 
-    ph_cross2 = vv * 4.5 + np.sin(theta) * 0.65 - 0.2 * np.cos(theta) + (slub - 0.5) * 0.20
-    frac_c2 = ph_cross2 - np.floor(ph_cross2)
-    step_c2 = smoothstep(0.0, 0.14, frac_c2)
-    crevice_c2 = 1.0 - smoothstep(0.0, 0.10, frac_c2)
+    # 2. Lower criss-crossing waist bandage wraps (+diagonal & -diagonal overlapping X-strips!)
+    ph_c1 = vv * 5.2 - np.sin(theta) * 0.82 + 0.25 * np.cos(2.0 * theta) + wob_u
+    f_c1 = ph_c1 - np.floor(ph_c1)
+    step_c1 = smoothstep(0.0, 0.14, f_c1)
+    ink_line_c1 = 1.0 - smoothstep(0.016, 0.042, np.minimum(f_c1, 1.0 - f_c1))
 
-    # Blend upper diagonal sash (v > 0.45) smoothly into criss-crossed waist strips (v < 0.52)
-    upper_w = smoothstep(0.38, 0.62, vv)
-    lower_step = 0.58 * step_c1 + 0.42 * step_c2
-    lower_crev = np.maximum(crevice_c1 * 0.85, crevice_c2 * 0.72)
+    ph_c2 = vv * 4.5 + np.sin(theta) * 0.65 - 0.20 * np.cos(theta) + (slub2 - 0.5) * 0.20
+    f_c2 = ph_c2 - np.floor(ph_c2)
+    step_c2 = smoothstep(0.0, 0.14, f_c2)
+    ink_line_c2 = 1.0 - smoothstep(0.014, 0.036, np.minimum(f_c2, 1.0 - f_c2))
 
-    # Fine taut tension wrinkles running along the cloth grain
-    wrinkle_u = 0.5 + 0.5 * np.sin((vv * 24.0 + np.sin(theta) * 5.2) * np.pi + slub * 3.5)
-    wrinkle_l = 0.5 + 0.5 * np.sin((vv * 20.0 - np.sin(theta) * 3.1) * np.pi + slub * 3.0)
-    wrinkles = upper_w * wrinkle_u + (1.0 - upper_w) * wrinkle_l
-
-    strip_h = upper_w * step_diag + (1.0 - upper_w) * lower_step
-    crev_ao = clamp(upper_w * crevice_diag + (1.0 - upper_w) * lower_crev, 0.0, 1.0)
-
-    # Deep natural shadowed fold under the right armpit & waist cinch
-    belt_ao = 1.0 - smoothstep(0.0, 0.12, vv)
-    top_hem_ao = 1.0 - smoothstep(0.92, 1.0, vv)
-
-    # Combined height map for crisp fabric normal map!
-    height = (
-        0.52 * strip_h
-        + 0.14 * wrinkles
-        + 0.22 * weave
-        + 0.12 * micro
+    # Dramatic horizontal/diagonal black brush-ink shadow pools & feather hatching (ref_chest_wraps.png!):
+    hatch_h = smoothstep(0.25, 0.75, 0.5 + 0.5 * np.sin((vv * 72.0 - np.sin(theta) * 6.0) * np.pi + slub2 * 3.5))
+    pocket_ul = (
+        np.exp(-(((theta - 0.35) / 0.55) ** 2))
+        * smoothstep(0.68, 0.86, vv)
+        * (0.45 + 0.55 * hatch_h)
     )
-    height = np.clip(height, 0.0, 1.0)
+    belt_ink = (1.0 - smoothstep(0.0, 0.13 + 0.08 * hatch_h, vv)) * 0.92
+    armpit_ink = (
+        np.exp(-(((theta + 0.55) / 0.42) ** 2))
+        * smoothstep(0.32, 0.62, vv) * (1.0 - smoothstep(0.76, 0.95, vv))
+        * (0.40 + 0.60 * hatch_d) * 0.82
+    )
+    top_border_ink = smoothstep(0.955, 0.990, vv)
 
-    # Realistic unbleached off-white linen albedo (warm ivory highlights, weathered taupe-grey crevices)
-    linen_hi = np.array([0.94, 0.92, 0.88], dtype=np.float32)
-    linen_mid = np.array([0.82, 0.79, 0.73], dtype=np.float32)
-    linen_shd = np.array([0.36, 0.34, 0.31], dtype=np.float32)
+    upper_w = smoothstep(0.38, 0.62, vv)
+    strip_h = upper_w * step_diag + (1.0 - upper_w) * (0.58 * step_c1 + 0.42 * step_c2)
 
-    # Subtle weathered stains / organic cloth tonal variation
-    tint = clamp(0.45 + 0.35 * strip_h + 0.12 * (weave - 0.5) - 0.18 * (slub - 0.5), 0.0, 1.0)
+    ink_wrap = upper_w * np.maximum(ink_line_diag, wedge_d * 0.92) + (1.0 - upper_w) * np.maximum(ink_line_c1 * 0.95, ink_line_c2 * 0.82)
+    ink_total = clamp(np.maximum.reduce([ink_wrap, pocket_ul * 0.90, belt_ink, armpit_ink, top_border_ink * 0.92]), 0.0, 1.0)
+
+    linen_hi  = np.array([0.97, 0.97, 0.95], dtype=np.float32)
+    linen_mid = np.array([0.89, 0.88, 0.85], dtype=np.float32)
+    ink_black = np.array([0.045, 0.045, 0.048], dtype=np.float32)
+
+    tint = clamp(0.45 + 0.40 * strip_h + 0.08 * (weave - 0.5) - 0.10 * (slub - 0.5), 0.0, 1.0)
     rgb = linen_mid[None, None, :] * (1.0 - tint[..., None]) + linen_hi[None, None, :] * tint[..., None]
-    # Darken overlapped strip shadows & belt tuck AO realistically (bolder fold depth for ref_chest_wraps.png!)
-    shadow_amt = clamp(crev_ao * 0.82 + (1.0 - wrinkles) * 0.18 + belt_ao * 0.42 + top_hem_ao * 0.18, 0.0, 0.88)
-    rgb = rgb * (1.0 - shadow_amt[..., None]) + linen_shd[None, None, :] * shadow_amt[..., None]
+    rgb = rgb * (1.0 - ink_total[..., None]) + ink_black[None, None, :] * ink_total[..., None]
 
-    # Roughness (G channel) + Metallic (B=0): matte tactile cloth!
-    rough = clamp(0.84 + 0.12 * shadow_amt - 0.04 * weave, 0.76, 0.98)
+    height = np.clip(0.55 * strip_h + 0.25 * weave + 0.10 * slub - 0.18 * ink_total, 0.0, 1.0)
+    rough = clamp(0.86 + 0.10 * ink_total - 0.03 * weave, 0.78, 0.98)
     mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
-
-    return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=3.4),
-        "mrPng": array_to_png_bytes(mr),
-    }
-
-
-def make_bandage_strip_pbr(size=512):
-    """512x512 tight criss-crossing limb bandage linen texture (forearms, elbow, right shin)."""
-    u = np.linspace(0.0, 1.0, size, dtype=np.float32)
-    v = np.linspace(0.0, 1.0, size, dtype=np.float32)
-    uu, vv = np.meshgrid(u, v)
-
-    slub = fbm_2d(size, size, octaves=5, seed=131, tileable=True)
-    warp = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 110.0 + slub * 1.2)
-    weft = 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 110.0 - slub * 1.2)
-    weave = 0.5 * warp + 0.5 * weft
-
-    # Two intersecting diagonal bandage strip families (+helical and -helical!)
-    p1 = vv * 5.0 + uu * 2.0 + (slub - 0.5) * 0.18
-    f1 = p1 - np.floor(p1)
-    s1 = smoothstep(0.0, 0.15, f1) * (1.0 - 0.15 * smoothstep(0.85, 1.0, f1))
-    c1 = 1.0 - smoothstep(0.0, 0.12, f1)
-
-    p2 = vv * 4.0 - uu * 2.0 + 0.45 + (slub - 0.5) * 0.18
-    f2 = p2 - np.floor(p2)
-    s2 = smoothstep(0.0, 0.15, f2) * (1.0 - 0.15 * smoothstep(0.85, 1.0, f2))
-    c2 = 1.0 - smoothstep(0.0, 0.12, f2)
-
-    # Alternate which strip sits on top for authentic woven criss-cross overlap!
-    top_mask = smoothstep(0.35, 0.65, 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 3.0 + uu * 2.0 * np.pi))
-    strip_h = top_mask * s1 + (1.0 - top_mask) * s2
-    crev = clamp(np.maximum(c1 * (0.45 + 0.55 * top_mask), c2 * (0.45 + 0.55 * (1.0 - top_mask))), 0.0, 1.0)
-
-    height = np.clip(0.58 * strip_h + 0.28 * weave + 0.14 * slub, 0.0, 1.0)
-
-    hi = np.array([0.93, 0.91, 0.87], dtype=np.float32)
-    mid = np.array([0.79, 0.77, 0.71], dtype=np.float32)
-    shd = np.array([0.32, 0.30, 0.28], dtype=np.float32)
-
-    t = clamp(0.45 + 0.40 * strip_h + 0.10 * (weave - 0.5), 0.0, 1.0)
-    rgb = mid[None, None, :] * (1.0 - t[..., None]) + hi[None, None, :] * t[..., None]
-    sh_amt = clamp(crev * 0.76 + (1.0 - strip_h) * 0.18, 0.0, 0.86)
-    rgb = rgb * (1.0 - sh_amt[..., None]) + shd[None, None, :] * sh_amt[..., None]
-
-    rough = clamp(0.85 + 0.11 * sh_amt, 0.78, 0.98)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
-
-    return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=3.4),
-        "mrPng": array_to_png_bytes(mr),
-    }
-
-
-def make_stitched_leather_pbr(w=512, h=1024, palette="russet", center_stitch=True):
-    """
-    Rich pebbled tanned leather PBR with authentic indented hand-sewn whip-stitch seam!
-    palette='russet' for baldric & herb pouch; palette='mahogany' for dark waist belt.
-    """
-    u = np.linspace(0.0, 1.0, w, dtype=np.float32)
-    v = np.linspace(0.0, 1.0, h, dtype=np.float32)
-    uu, vv = np.meshgrid(u, v)
-
-    grain1 = fbm_2d(h, w, octaves=6, seed=211, tileable=True)
-    grain2 = fbm_2d(h, w, octaves=4, seed=223, tileable=True)
-    # Pebbled leather cells
-    pebble = clamp(0.55 * grain1 + 0.45 * np.abs(grain2 - 0.5) * 2.0, 0.0, 1.0)
-
-    if palette == "russet":
-        c_mid = np.array([0.70, 0.43, 0.25], dtype=np.float32)
-        c_hi  = np.array([0.82, 0.55, 0.35], dtype=np.float32)
-        c_dk  = np.array([0.33, 0.18, 0.10], dtype=np.float32)
-    else:  # dark mahogany waist belt (ref_belt_acorns.png!)
-        c_mid = np.array([0.38, 0.17, 0.12], dtype=np.float32)
-        c_hi  = np.array([0.50, 0.24, 0.17], dtype=np.float32)
-        c_dk  = np.array([0.17, 0.07, 0.05], dtype=np.float32)
-
-    # Edge wear highlights + dark bevel border:
-    # For straps (center_stitch=True) bevel u-edges; for horizontal belts (center_stitch=False) bevel v-edges!
-    if center_stitch:
-        edge_dist = np.minimum(uu, 1.0 - uu)
-    else:
-        edge_dist = np.minimum(vv, 1.0 - vv)
-    edge_bevel = smoothstep(0.0, 0.08, edge_dist)
-    edge_rub = smoothstep(0.05, 0.12, edge_dist) * (1.0 - smoothstep(0.14, 0.26, edge_dist))
-
-    height = 0.62 * edge_bevel + 0.24 * pebble + 0.14 * grain1
-    stitch_dark = np.zeros((h, w), dtype=np.float32)
-
-    if center_stitch:
-        # Organic slightly wandering hand-cut leather seam down the middle (u ~ 0.50)
-        seam_u = 0.50 + 0.022 * np.sin(vv * 2.0 * np.pi * 7.0 + grain2 * 2.0)
-        d_seam = np.abs(uu - seam_u)
-        seam_groove = 1.0 - smoothstep(0.006, 0.024, d_seam)
-        height -= 0.28 * seam_groove
-        stitch_dark = np.maximum(stitch_dark, seam_groove * 0.72)
-
-        # Crisp hand-sewn cross-stitches / whip-stitches crossing the seam (ref_chest_wraps.png!)
-        n_st = 34
-        rng = np.random.default_rng(77)
-        for k in range(n_st):
-            vc = (k + 0.5) / n_st + rng.uniform(-0.005, 0.005)
-            uc = 0.50 + 0.022 * math.sin(vc * 2.0 * math.pi * 7.0)
-            ang = rng.uniform(-0.48, 0.48)
-            half_len = rng.uniform(0.095, 0.135)
-            # Distance to tilted stitch segment in (u, v*aspect) space
-            aspect = h / float(w)
-            du = uu - uc
-            dv = (vv - vc) * aspect
-            ca, sa = math.cos(ang), math.sin(ang)
-            along = du * ca + dv * sa
-            perp = -du * sa + dv * ca
-            clamped = np.clip(along, -half_len, half_len)
-            dist = np.sqrt((along - clamped) ** 2 + perp ** 2)
-            st_m = 1.0 - smoothstep(0.008, 0.019, dist)
-            # Raised waxed cord thread + dark punctured holes at stitch ends
-            hole_d = np.minimum(
-                np.sqrt((along - half_len) ** 2 + perp ** 2),
-                np.sqrt((along + half_len) ** 2 + perp ** 2),
-            )
-            hole_m = 1.0 - smoothstep(0.010, 0.024, hole_d)
-            height = height + 0.16 * st_m - 0.18 * hole_m
-            stitch_dark = np.maximum(stitch_dark, np.maximum(st_m * 0.84, hole_m * 0.70))
-    else:
-        # Subtle horizontal leather wrap crease down the belt midline (ref_belt_acorns.png!)
-        mid_groove = 1.0 - smoothstep(0.015, 0.075, np.abs(vv - 0.48 + 0.04 * (grain2 - 0.5)))
-        height -= 0.16 * mid_groove
-        stitch_dark = np.maximum(stitch_dark, mid_groove * 0.45)
-
-    height = np.clip(height, 0.0, 1.0)
-    rgb = c_mid[None, None, :] * (1.0 - 0.35 * pebble[..., None]) + c_hi[None, None, :] * (0.35 * pebble[..., None])
-    rgb = rgb * (1.0 - 0.25 * edge_rub[..., None]) + c_hi[None, None, :] * (0.25 * edge_rub[..., None])
-    dark_amt = clamp((1.0 - edge_bevel) * 0.65 + stitch_dark, 0.0, 0.90)
-    rgb = rgb * (1.0 - dark_amt[..., None]) + c_dk[None, None, :] * dark_amt[..., None]
-
-    rough = clamp(0.60 + 0.22 * (1.0 - pebble) + 0.16 * stitch_dark - 0.08 * edge_rub, 0.46, 0.95)
-    mr = np.zeros((h, w, 3), dtype=np.uint8)
     mr[..., 1] = (rough * 255).astype(np.uint8)
 
     return {
@@ -322,13 +174,161 @@ def make_stitched_leather_pbr(w=512, h=1024, palette="russet", center_stitch=Tru
     }
 
 
-def make_silver_fur_pbr(size=512):
-    """512x512 directional silver-grey animal pelt / fur loin tab PBR (ref_belt_acorns.png!)."""
+def make_bandage_strip_pbr(size=512):
+    """
+    512x512 2D Hand-Inked Criss-Cross Limb Bandages (Right Forearm, Left Elbow/Forearm, Right Shin)!
+    Reproduces the EXACT bold black ink triangles, jagged sketch hatching, and crisp criss-crossing
+    black wrap outlines on bright white cloth seen in ref_hands_arms.png & ref_feet_staff.png!
+    """
     u = np.linspace(0.0, 1.0, size, dtype=np.float32)
     v = np.linspace(0.0, 1.0, size, dtype=np.float32)
     uu, vv = np.meshgrid(u, v)
 
-    # Vertical fine fur hair strands (stretched vertically 16:1!)
+    slub = fbm_2d(size, size, octaves=5, seed=131, tileable=True)
+    slub2 = fbm_2d(size, size, octaves=5, seed=137, tileable=True)
+    warp = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 105.0 + slub * 1.2)
+    weft = 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 105.0 - slub * 1.2)
+    weave = 0.5 * warp + 0.5 * weft
+
+    p1 = vv * 5.0 + uu * 2.0 + (slub - 0.5) * 0.24
+    f1 = p1 - np.floor(p1)
+    s1 = smoothstep(0.0, 0.15, f1) * (1.0 - 0.15 * smoothstep(0.85, 1.0, f1))
+    line1 = 1.0 - smoothstep(0.018, 0.055, np.minimum(f1, 1.0 - f1))
+
+    p2 = vv * 4.0 - uu * 2.0 + 0.45 + (slub2 - 0.5) * 0.24
+    f2 = p2 - np.floor(p2)
+    s2 = smoothstep(0.0, 0.15, f2) * (1.0 - 0.15 * smoothstep(0.85, 1.0, f2))
+    line2 = 1.0 - smoothstep(0.018, 0.055, np.minimum(f2, 1.0 - f2))
+
+    # Iconic sharp JET-BLACK triangular / sawtooth ink shadow wedges tucked where strips overlap!
+    hatch = smoothstep(0.24, 0.68, 0.5 + 0.5 * np.sin((vv * 52.0 + uu * 20.0) * np.pi + slub * 4.8))
+    tri_wedge1 = (1.0 - smoothstep(0.0, 0.34 * (0.35 + 0.65 * np.sin(uu * 2.0 * np.pi * 2.0 + vv * 4.5) ** 2) + 0.14 * hatch, f1))
+    tri_wedge2 = (1.0 - smoothstep(0.0, 0.30 * (0.35 + 0.65 * np.cos(uu * 2.0 * np.pi * 2.0 - vv * 3.5) ** 2) + 0.12 * hatch, f2))
+
+    top_mask = smoothstep(0.35, 0.65, 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 3.0 + uu * 2.0 * np.pi))
+    strip_h = top_mask * s1 + (1.0 - top_mask) * s2
+    end_border = np.maximum(1.0 - smoothstep(0.0, 0.032, vv), smoothstep(0.968, 1.0, vv))
+
+    ink = clamp(np.maximum.reduce([
+        line1 * 0.96,
+        line2 * 0.92,
+        tri_wedge1 * (0.55 + 0.45 * top_mask) * 0.95,
+        tri_wedge2 * (0.55 + 0.45 * (1.0 - top_mask)) * 0.92,
+        end_border * 0.95,
+    ]), 0.0, 1.0)
+
+    hi  = np.array([0.97, 0.97, 0.95], dtype=np.float32)
+    mid = np.array([0.88, 0.87, 0.84], dtype=np.float32)
+    ink_blk = np.array([0.04, 0.04, 0.045], dtype=np.float32)
+
+    t = clamp(0.45 + 0.42 * strip_h + 0.08 * (weave - 0.5), 0.0, 1.0)
+    rgb = mid[None, None, :] * (1.0 - t[..., None]) + hi[None, None, :] * t[..., None]
+    rgb = rgb * (1.0 - ink[..., None]) + ink_blk[None, None, :] * ink[..., None]
+
+    height = np.clip(0.55 * strip_h + 0.26 * weave + 0.12 * slub - 0.18 * ink, 0.0, 1.0)
+    rough = clamp(0.86 + 0.10 * ink, 0.80, 0.98)
+    mr = np.zeros((size, size, 3), dtype=np.uint8)
+    mr[..., 1] = (rough * 255).astype(np.uint8)
+
+    return {
+        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
+        "normalPng": height_to_normal_png(height, strength=3.0),
+        "mrPng": array_to_png_bytes(mr),
+    }
+
+
+def make_stitched_leather_pbr(w=512, h=1024, palette="russet", center_stitch=True, pouch_folds=False):
+    """
+    Hand-inked graphic-novel leather PBR matching ref_chest_wraps.png & ref_belt_acorns.png!
+    Rich marker leather wash + crisp jet-black outer strap borders + bold black jagged seam & X-stitches!
+    """
+    u = np.linspace(0.0, 1.0, w, dtype=np.float32)
+    v = np.linspace(0.0, 1.0, h, dtype=np.float32)
+    uu, vv = np.meshgrid(u, v)
+
+    grain1 = fbm_2d(h, w, octaves=6, seed=211, tileable=True)
+    grain2 = fbm_2d(h, w, octaves=4, seed=223, tileable=True)
+    pebble = clamp(0.55 * grain1 + 0.45 * np.abs(grain2 - 0.5) * 2.0, 0.0, 1.0)
+
+    if palette == "russet":
+        c_mid = np.array([0.74, 0.45, 0.27], dtype=np.float32)
+        c_hi  = np.array([0.84, 0.55, 0.34], dtype=np.float32)
+        c_ink = np.array([0.05, 0.035, 0.03], dtype=np.float32)
+    else:  # dark mahogany waist belt (ref_belt_acorns.png!)
+        c_mid = np.array([0.42, 0.18, 0.13], dtype=np.float32)
+        c_hi  = np.array([0.52, 0.24, 0.17], dtype=np.float32)
+        c_ink = np.array([0.045, 0.025, 0.022], dtype=np.float32)
+
+    if center_stitch:
+        edge_dist = np.minimum(uu, 1.0 - uu)
+    else:
+        edge_dist = np.minimum(vv, 1.0 - vv)
+    edge_bevel = smoothstep(0.0, 0.075, edge_dist)
+    edge_ink = 1.0 - smoothstep(0.020, 0.062, edge_dist + (grain2 - 0.5) * 0.018)
+
+    height = 0.62 * edge_bevel + 0.24 * pebble + 0.14 * grain1
+    stitch_dark = np.zeros((h, w), dtype=np.float32)
+
+    if center_stitch:
+        seam_u = 0.50 + 0.024 * np.sin(vv * 2.0 * np.pi * 7.0 + grain2 * 2.0)
+        d_seam = np.abs(uu - seam_u)
+        seam_groove = 1.0 - smoothstep(0.008, 0.026, d_seam)
+        height -= 0.26 * seam_groove
+        stitch_dark = np.maximum(stitch_dark, seam_groove * 0.94)
+
+        n_st = 11 if pouch_folds else 30
+        rng = np.random.default_rng(77)
+        for k in range(n_st):
+            vc = (k + 0.5) / n_st + rng.uniform(-0.005, 0.005)
+            uc = 0.50 + 0.024 * math.sin(vc * 2.0 * math.pi * 7.0)
+            ang = rng.uniform(-0.52, 0.52)
+            half_len = rng.uniform(0.08, 0.12) if pouch_folds else rng.uniform(0.11, 0.155)
+            aspect = h / float(w)
+            du = uu - uc
+            dv = (vv - vc) * aspect
+            ca, sa = math.cos(ang), math.sin(ang)
+            along = du * ca + dv * sa
+            perp = -du * sa + dv * ca
+            clamped = np.clip(along, -half_len, half_len)
+            dist = np.sqrt((along - clamped) ** 2 + perp ** 2)
+            st_m = 1.0 - smoothstep(0.011, 0.024, dist)
+            height = height + 0.15 * st_m
+            stitch_dark = np.maximum(stitch_dark, st_m * 0.96)
+
+        if pouch_folds:
+            # Bold dark brush-ink crease pockets on the stuffed herb pouch (ref_belt_acorns.png!)
+            for vf, uf, rw, rh in [(0.30, 0.55, 0.24, 0.048), (0.58, 0.42, 0.26, 0.055), (0.78, 0.58, 0.22, 0.042)]:
+                df = np.sqrt(((uu - uf) / rw) ** 2 + ((vv - vf) / rh) ** 2)
+                fold_blob = 1.0 - smoothstep(0.55, 1.05, df + (grain1 - 0.5) * 0.35)
+                stitch_dark = np.maximum(stitch_dark, fold_blob * 0.90)
+                height -= 0.22 * fold_blob
+    else:
+        mid_groove = 1.0 - smoothstep(0.012, 0.055, np.abs(vv - 0.48 + 0.035 * (grain2 - 0.5)))
+        height -= 0.18 * mid_groove
+        stitch_dark = np.maximum(stitch_dark, mid_groove * 0.78)
+
+    height = np.clip(height, 0.0, 1.0)
+    rgb = c_mid[None, None, :] * (1.0 - 0.32 * pebble[..., None]) + c_hi[None, None, :] * (0.32 * pebble[..., None])
+    ink_amt = clamp(np.maximum(edge_ink * 0.92, stitch_dark), 0.0, 0.96)
+    rgb = rgb * (1.0 - ink_amt[..., None]) + c_ink[None, None, :] * ink_amt[..., None]
+
+    rough = clamp(0.68 + 0.18 * (1.0 - pebble) + 0.12 * ink_amt, 0.55, 0.96)
+    mr = np.zeros((h, w, 3), dtype=np.uint8)
+    mr[..., 1] = (rough * 255).astype(np.uint8)
+
+    return {
+        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
+        "normalPng": height_to_normal_png(height, strength=2.8),
+        "mrPng": array_to_png_bytes(mr),
+    }
+
+
+def make_silver_fur_pbr(size=512):
+    """512x512 2D hand-inked silver-grey fur loin tab with jagged black fur-tuft strokes & bold border!"""
+    u = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    v = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    uu, vv = np.meshgrid(u, v)
+
     rng = np.random.default_rng(313)
     raw = rng.random((size // 8, size)).astype(np.float32)
     strands = cv2.resize(raw, (size, size), interpolation=cv2.INTER_CUBIC)
@@ -337,28 +337,28 @@ def make_silver_fur_pbr(size=512):
 
     macro = fbm_2d(size, size, octaves=4, seed=317, tileable=False)
 
-    # Central vertical parting ridge + shadowed fur roots under top belt (v near 1.0!)
-    center_crease = 1.0 - smoothstep(0.015, 0.09, np.abs(uu - 0.50))
-    top_roots = smoothstep(0.76, 0.98, vv) * (0.45 + 0.55 * (1.0 - strands))
-    side_shade = smoothstep(0.28, 0.49, np.abs(uu - 0.50))
+    center_ink = 1.0 - smoothstep(0.008, 0.032, np.abs(uu - 0.50 + 0.008 * (macro - 0.5)))
+    tuft_wave = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 24.0 + strands * 3.2)
+    top_tufts = smoothstep(0.76, 0.96, vv + 0.11 * tuft_wave) * (0.35 + 0.65 * tuft_wave)
+    side_border = 1.0 - smoothstep(0.015, 0.048, np.minimum(uu, 1.0 - uu))
 
-    c_hi  = np.array([0.84, 0.87, 0.88], dtype=np.float32)
-    c_mid = np.array([0.60, 0.64, 0.66], dtype=np.float32)
-    c_dk  = np.array([0.20, 0.22, 0.24], dtype=np.float32)
+    c_hi  = np.array([0.87, 0.90, 0.91], dtype=np.float32)
+    c_mid = np.array([0.66, 0.70, 0.72], dtype=np.float32)
+    c_ink = np.array([0.05, 0.055, 0.06], dtype=np.float32)
 
-    t = clamp(0.35 + 0.45 * strands + 0.20 * macro, 0.0, 1.0)
+    t = clamp(0.40 + 0.42 * strands + 0.18 * macro, 0.0, 1.0)
     rgb = c_mid[None, None, :] * (1.0 - t[..., None]) + c_hi[None, None, :] * t[..., None]
-    shd = clamp(top_roots * 0.72 + center_crease * 0.34 + side_shade * 0.35, 0.0, 0.82)
-    rgb = rgb * (1.0 - shd[..., None]) + c_dk[None, None, :] * shd[..., None]
+    ink_m = clamp(np.maximum.reduce([top_tufts * 0.90, center_ink * 0.85, side_border * 0.92]), 0.0, 0.96)
+    rgb = rgb * (1.0 - ink_m[..., None]) + c_ink[None, None, :] * ink_m[..., None]
 
-    height = np.clip(0.55 * strands + 0.25 * macro - 0.20 * center_crease, 0.0, 1.0)
-    rough = clamp(0.76 + 0.14 * (1.0 - strands), 0.68, 0.95)
+    height = np.clip(0.55 * strands + 0.25 * macro - 0.22 * center_ink, 0.0, 1.0)
+    rough = clamp(0.78 + 0.14 * (1.0 - strands), 0.70, 0.96)
     mr = np.zeros((size, size, 3), dtype=np.uint8)
     mr[..., 1] = (rough * 255).astype(np.uint8)
 
     return {
         "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=2.6),
+        "normalPng": height_to_normal_png(height, strength=2.4),
         "mrPng": array_to_png_bytes(mr),
     }
 
@@ -804,19 +804,19 @@ def build_waist_belt_and_buckle():
     # Matches ref_belt_acorns.png: outer dark leather/bronze bezel -> broad pale yellow-cream carved ring
     # -> deep recessed dark ring -> inner cream-gold boss with dark center dimple ring!
     prof = [
-        # (r,     z,      srgb)
-        (0.0005, 0.0135, (0.85, 0.80, 0.45)),  # center button dome
-        (0.0080, 0.0130, (0.83, 0.78, 0.44)),
-        (0.0102, 0.0092, (0.18, 0.16, 0.11)),  # crisp inner dark carved ring
-        (0.0124, 0.0092, (0.18, 0.16, 0.11)),
-        (0.0148, 0.0140, (0.90, 0.87, 0.56)),  # middle raised pale-gold disc
-        (0.0235, 0.0144, (0.92, 0.89, 0.58)),
-        (0.0265, 0.0110, (0.30, 0.27, 0.18)),  # outer subtle ring groove
-        (0.0292, 0.0142, (0.94, 0.91, 0.65)),  # wide outer cream-bone bevel rim
-        (0.0385, 0.0132, (0.88, 0.85, 0.60)),
-        (0.0422, 0.0095, (0.24, 0.18, 0.12)),  # dark weathered bronze/leather outer bezel
-        (0.0445, 0.0055, (0.20, 0.14, 0.10)),
-        (0.0442, -0.004, (0.18, 0.12, 0.08)),
+        # (r,     z,      srgb) — crisp jet-black comic ink concentric rings on bright cream-yellow!
+        (0.0005, 0.0135, (0.90, 0.85, 0.48)),
+        (0.0076, 0.0130, (0.88, 0.83, 0.46)),
+        (0.0098, 0.0092, (0.04, 0.04, 0.035)),  # bold black inner ink ring
+        (0.0128, 0.0092, (0.04, 0.04, 0.035)),
+        (0.0150, 0.0140, (0.93, 0.90, 0.56)),
+        (0.0238, 0.0144, (0.94, 0.91, 0.58)),
+        (0.0265, 0.0108, (0.05, 0.05, 0.04)),   # bold black mid ink ring
+        (0.0292, 0.0142, (0.96, 0.94, 0.72)),
+        (0.0382, 0.0132, (0.92, 0.90, 0.66)),
+        (0.0418, 0.0095, (0.045, 0.04, 0.035)), # bold black outer comic bezel
+        (0.0445, 0.0055, (0.045, 0.04, 0.035)),
+        (0.0442, -0.004, (0.045, 0.04, 0.035)),
     ]
     n_ang = 56
     n_p = len(prof)
@@ -1060,7 +1060,7 @@ def build_herb_pouch():
     v_tg, n_tg, uv_tg, f_tg = build_uv_tube(p_tog, 0.0075, 0.0065, n_rad=14, cap_start=True, cap_end=True)
 
     v_all, n_all, uv_all, f_all = merge_meshes([(v_bag, n_bag, uv_bag, f_bag), (v_fl, n_fl, uv_fl, f_fl), (v_tg, n_tg, uv_tg, f_tg)])
-    pbr = make_stitched_leather_pbr(512, 512, palette="russet", center_stitch=True)
+    pbr = make_stitched_leather_pbr(512, 512, palette="russet", center_stitch=True, pouch_folds=True)
     return {
         "name": "Frog_Herb_Pouch",
         "verts": v_all,

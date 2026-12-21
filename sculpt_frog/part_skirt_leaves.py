@@ -50,25 +50,29 @@ def make_suede_hide_pbr(size=1024):
     # Subtle vertical gravity drape shadow ripples baked gently into cloth shading
     drape = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 4.5 + mottle * 1.6) * (1.0 - 0.5 * vv)
 
-    # Rich warm weathered earthy suede-buckskin brown palette (matches ref_skirt_leaves.png!)
-    c_mid = np.array([0.45, 0.35, 0.23], dtype=np.float32)
-    c_hi  = np.array([0.56, 0.45, 0.31], dtype=np.float32)
-    c_dk  = np.array([0.24, 0.17, 0.11], dtype=np.float32)
-    c_ink = np.array([0.09, 0.06, 0.04], dtype=np.float32)
+    # Rich warm weathered earthy suede-buckskin brown palette + crisp jet-black comic ink borders & stitches!
+    c_mid = np.array([0.52, 0.41, 0.28], dtype=np.float32)
+    c_hi  = np.array([0.62, 0.50, 0.36], dtype=np.float32)
+    c_dk  = np.array([0.28, 0.20, 0.13], dtype=np.float32)
+    c_ink = np.array([0.04, 0.035, 0.03], dtype=np.float32)
 
     t_m = clamp(0.35 + 0.45 * mottle + 0.20 * (suede_grain - 0.5), 0.0, 1.0)
     rgb = c_mid[None, None, :] * (1.0 - t_m[..., None]) + c_hi[None, None, :] * t_m[..., None]
 
-    # Weathering: darker damp grime near frayed bottom hem (v < 0.20) & belt shadow at top (v > 0.88)
+    # Crisp JET-BLACK hand-inked outer & diagonal-cut borders + vertical frayed-hem pen hatching (ref_skirt_leaves.png!)
     edge_u = np.minimum(uu, 1.0 - uu)
-    edge_wear = 1.0 - smoothstep(0.0, 0.045, edge_u)
-    hem_wear = (1.0 - smoothstep(0.0, 0.24, vv)) * (0.5 + 0.5 * nap2)
+    edge_ink = 1.0 - smoothstep(0.012, 0.034, edge_u + (nap2 - 0.5) * 0.012)
+    hem_hatch = smoothstep(0.35, 0.72, 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 28.0 + nap1 * 4.5))
+    hem_ink = (1.0 - smoothstep(0.0, 0.055 + 0.105 * hem_hatch, vv)) * (0.45 + 0.55 * hem_hatch)
+    hem_border = 1.0 - smoothstep(0.0, 0.026, vv)
+
+    hem_wear = (1.0 - smoothstep(0.0, 0.26, vv)) * (0.5 + 0.5 * nap2)
     belt_shd = smoothstep(0.86, 1.0, vv) * 0.55
-    base_shd = clamp(hem_wear * 0.46 + belt_shd + edge_wear * 0.48 + (1.0 - drape) * 0.12, 0.0, 0.78)
+    base_shd = clamp(hem_wear * 0.42 + belt_shd + (1.0 - drape) * 0.14, 0.0, 0.72)
     rgb = rgb * (1.0 - base_shd[..., None]) + c_dk[None, None, :] * base_shd[..., None]
 
-    height = 0.60 + 0.24 * suede_grain + 0.10 * drape - 0.12 * edge_wear
-    stitch_mask = np.zeros((size, size), dtype=np.float32)
+    height = 0.60 + 0.24 * suede_grain + 0.10 * drape - 0.12 * edge_ink
+    stitch_mask = clamp(np.maximum.reduce([edge_ink * 0.94, hem_ink * 0.86, hem_border * 0.95]), 0.0, 1.0)
 
     # --- AUTHENTIC CROOKED HAND-STITCHED VERTICAL PATCHWORK SEAMS (ref_skirt_leaves.png!) ---
     # 3 rustic uneven patchwork seams across the hide UV sheet:
@@ -104,12 +108,12 @@ def make_suede_hide_pbr(size=1024):
             perp = -du * sa + dv * ca
             cl = np.clip(along, -hlen, hlen)
             dist = np.sqrt((along - cl) ** 2 + perp ** 2)
-            st = 1.0 - smoothstep(0.0028, 0.0065, dist)
+            st = 1.0 - smoothstep(0.0042, 0.0092, dist)
             # Puncture dimples at stitch endpoints
             hd = np.minimum(np.sqrt((along - hlen) ** 2 + perp ** 2), np.sqrt((along + hlen) ** 2 + perp ** 2))
             hm = 1.0 - smoothstep(0.003, 0.0085, hd)
             height = height + 0.14 * st - 0.16 * hm
-            stitch_mask = np.maximum(stitch_mask, np.maximum(st * 0.88, hm * 0.65))
+            stitch_mask = np.maximum(stitch_mask, np.maximum(st * 0.96, hm * 0.75))
 
     rgb = rgb * (1.0 - stitch_mask[..., None]) + c_ink[None, None, :] * stitch_mask[..., None]
 
@@ -151,26 +155,23 @@ def make_botanical_leaf_pbr(size=512):
     trough = du * 0.65
     height = np.clip(0.45 + 0.28 * midrib + 0.14 * lat_veins + 0.10 * mottle + 0.08 * trough, 0.0, 1.0)
 
-    # Rich deep woodland forest-moss / olive leaf colors matching ref_skirt_leaves.png!
-    c_mid = np.array([0.23, 0.35, 0.18], dtype=np.float32)
-    c_hi  = np.array([0.35, 0.47, 0.25], dtype=np.float32)
-    c_dk  = np.array([0.12, 0.20, 0.10], dtype=np.float32)
-    c_rib = np.array([0.44, 0.55, 0.30], dtype=np.float32)
-    c_edge = np.array([0.06, 0.10, 0.05], dtype=np.float32)
+    # 2D Hand-Inked Woodland Sage-Olive Leaves matching ref_skirt_leaves.png 1:1!
+    c_mid  = np.array([0.33, 0.46, 0.25], dtype=np.float32)
+    c_hi   = np.array([0.46, 0.58, 0.34], dtype=np.float32)
+    c_ink  = np.array([0.04, 0.055, 0.035], dtype=np.float32)
 
-    rgb = c_mid[None, None, :] * (1.0 - 0.55 * mottle[..., None]) + c_hi[None, None, :] * (0.55 * mottle[..., None])
-    # Lighter veins & central midrib
-    v_mix = clamp(midrib * 0.72 + lat_veins * 0.40, 0.0, 0.85)
-    rgb = rgb * (1.0 - v_mix[..., None]) + c_rib[None, None, :] * v_mix[..., None]
-    # Darken outer leaf margins, shadowy midrib valley flanks, and tucked leaf stem base (v < 0.25)
-    edge_sh = smoothstep(0.35, 0.50, du) * 0.65
-    base_sh = (1.0 - smoothstep(0.0, 0.28, vv)) * 0.68
-    rib_crev = smoothstep(midrib_w * 0.7, midrib_w * 1.4, du) * (1.0 - smoothstep(midrib_w * 1.4, midrib_w * 2.8, du)) * 0.35
-    dark = clamp(edge_sh + base_sh + rib_crev, 0.0, 0.84)
-    rgb = rgb * (1.0 - dark[..., None]) + c_edge[None, None, :] * dark[..., None]
+    rgb = c_mid[None, None, :] * (1.0 - 0.50 * mottle[..., None]) + c_hi[None, None, :] * (0.50 * mottle[..., None])
+    # Bold jet-black comic ink outlines along leaf margins, crisp black midrib & angled vein sketch strokes!
+    edge_ink = smoothstep(0.36, 0.46, du)
+    tip_ink = smoothstep(0.92, 0.99, vv)
+    midrib_ink = 1.0 - smoothstep(0.006, 0.026 * (1.0 - 0.55 * vv) + 0.008, du)
+    vein_ink = lat_veins * 0.84
+    base_ink = (1.0 - smoothstep(0.0, 0.24, vv)) * 0.82
+    dark = clamp(np.maximum.reduce([edge_ink * 0.95, tip_ink * 0.92, midrib_ink * 0.90, vein_ink, base_ink]), 0.0, 0.96)
+    rgb = rgb * (1.0 - dark[..., None]) + c_ink[None, None, :] * dark[..., None]
 
-    # Subtle waxy botanical leaf surface roughness (0.50 on blade, 0.72 on fibrous veins)
-    rough = clamp(0.50 + 0.18 * v_mix + 0.14 * base_sh, 0.44, 0.86)
+    # Matte botanical leaf roughness (avoid waxy CGI sheen so comic ink veins shine!)
+    rough = clamp(0.74 + 0.16 * dark, 0.66, 0.96)
     mr = np.zeros((size, size, 3), dtype=np.uint8)
     mr[..., 1] = (rough * 255).astype(np.uint8)
 
@@ -301,11 +302,17 @@ def build_suede_skirt_aprons():
 
     m_bk = build_draped_apron_panel(
         bk_th_left, bk_th_right, bk_y_bot,
-        y_top=0.942, r_waist_x=0.124, r_waist_z=0.094,
-        flare_x=0.078, flare_z=0.052, fold_seed=5.4,
+        y_top=0.942, r_waist_x=0.130, r_waist_z=0.100,
+        flare_x=0.082, flare_z=0.068, fold_seed=5.4,
     )
 
     v, n, uv, f = merge_meshes([m_fr, m_fl, m_bk])
+    # Per-vertex panel IDs (0=Front-Right -> thigh_R, 1=Front-Left -> thigh_L, 2=Back) so legs NEVER phase through skirt!
+    panel_ids = np.concatenate([
+        np.full(len(m_fr[0]), 0, dtype=np.int8),
+        np.full(len(m_fl[0]), 1, dtype=np.int8),
+        np.full(len(m_bk[0]), 2, dtype=np.int8),
+    ])
     pbr = make_suede_hide_pbr(1024)
     return {
         "name": "Frog_Suede_Skirt",
@@ -313,6 +320,7 @@ def build_suede_skirt_aprons():
         "normals": n,
         "uvs": uv,
         "faces": f,
+        "panel_ids": panel_ids,
         "material": {
             "name": "weathered_stitched_suede",
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
@@ -395,6 +403,11 @@ def build_botanical_skirt_leaves():
     """
     rng = np.random.default_rng(909)
     leaf_meshes = []
+    leaf_side_tags = []  # 0 = Right leg (-X), 1 = Left leg (+X) — EVERY vertex of ONE leaf shares ONE leg!
+
+    def add_leaf(mesh, base_x):
+        leaf_meshes.append(mesh)
+        leaf_side_tags.append(np.full(len(mesh[0]), 0 if base_x < 0.0 else 1, dtype=np.int8))
 
     def skirt_pos(theta, y, r_extra=0.0):
         s = clamp((0.916 - y) / 0.56, 0.0, 1.0)
@@ -406,46 +419,40 @@ def build_botanical_skirt_leaves():
     for k in range(26):
         t = k / 25.0
         y_base = 0.880 - t * 0.44 + rng.uniform(-0.012, 0.012)
-        # Follow EXACT midline of the diagonal slit between fr_th_right(v) and fl_th_left(v)!
         vv_slit = clamp((y_base - 0.35) / 0.56, 0.0, 1.0)
         th_l = -0.52 + 1.10 * (vv_slit ** 0.82)
         th_r =  0.22 + 0.38 * (vv_slit ** 1.05)
         th_mid = 0.5 * (th_l + th_r) + rng.uniform(-0.14, 0.14)
         base = skirt_pos(th_mid, y_base, r_extra=-0.018 + rng.uniform(-0.004, 0.003))
         out_dir = np.array([math.sin(th_mid), 0.04, math.cos(th_mid)])
-        # Follow skirt cone gently inward/downward so tips stay strictly UNDER suede borders!
         lean = -0.38 if (k % 2 == 0) else 0.18
         tang_side = np.array([math.cos(th_mid), 0.0, -math.sin(th_mid)])
         down_dir = np.array([0.0, -1.0, 0.0]) + lean * tang_side + 0.055 * out_dir
         length = rng.uniform(0.14, 0.21)
         width = rng.uniform(0.036, 0.052)
-        leaf_meshes.append(build_single_leaf_blade(
+        add_leaf(build_single_leaf_blade(
             base, down_dir, out_dir, length, width,
             arch=rng.uniform(0.004, 0.008), twist=rng.uniform(-0.20, 0.20),
-        ))
+        ), base[0])
 
     # --- LAYER B: COMPACT SHARP OUTER-SIDE FRINGE LEAVES (ref_skirt_leaves.png -X & +X jagged edge!) ---
     for side_sgn, n_side in [(-1.0, 14), (1.0, 10)]:
         for k in range(n_side):
             t = k / max(1, n_side - 1)
             y_base = 0.82 - t * 0.38 + rng.uniform(-0.015, 0.015)
-            # Right behind outer hide flank!
             th = side_sgn * (1.50 + rng.uniform(-0.14, 0.18))
             base = skirt_pos(th, y_base, r_extra=-0.014)
             out_dir = np.array([math.sin(th), 0.03, math.cos(th)])
-            # Compact crisp downward-outward angle (NOT wispy grass flying sideways!)
             flare = rng.uniform(0.18, 0.30)
             down_dir = np.array([side_sgn * flare, -1.0, rng.uniform(-0.08, 0.10)])
             length = rng.uniform(0.14, 0.20)
             width = rng.uniform(0.038, 0.052)
-            leaf_meshes.append(build_single_leaf_blade(
+            add_leaf(build_single_leaf_blade(
                 base, down_dir, out_dir, length, width,
                 arch=rng.uniform(0.006, 0.012), twist=rng.uniform(-0.22, 0.22),
-            ))
+            ), base[0])
 
     # --- LAYER C: 360-DEGREE LOWER HEM LEAF FRINGE (Strictly tucked UNDER bottom hide hem!) ---
-    # Starts at Y = 0.45..0.52 INSIDE the suede, emerging ONLY cleanly below the worn brown hide tips
-    # down to Y = 0.28..0.34 (stopping cleanly ABOVE the middle of the right shin bandage!)
     for tier_y, n_ring, len_lo, len_hi, r_ex in [
         (0.51, 24, 0.15, 0.20, -0.018),
         (0.45, 28, 0.13, 0.18, -0.014),
@@ -463,12 +470,13 @@ def build_botanical_skirt_leaves():
             )
             length = rng.uniform(len_lo, len_hi)
             width = rng.uniform(0.040, 0.056)
-            leaf_meshes.append(build_single_leaf_blade(
+            add_leaf(build_single_leaf_blade(
                 base, down_dir, out_dir, length, width,
                 arch=rng.uniform(0.005, 0.010), twist=rng.uniform(-0.22, 0.22),
-            ))
+            ), base[0])
 
     v, n, uv, f = merge_meshes(leaf_meshes)
+    side_ids = np.concatenate(leaf_side_tags)
     pbr = make_botanical_leaf_pbr(512)
     return {
         "name": "Frog_Skirt_Leaves",
@@ -476,6 +484,7 @@ def build_botanical_skirt_leaves():
         "normals": n,
         "uvs": uv,
         "faces": f,
+        "side_ids": side_ids,
         "material": {
             "name": "botanical_reed_leaves",
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
@@ -492,31 +501,42 @@ def build_botanical_skirt_leaves():
 
 def build_dark_underskirt_liner():
     """
-    Deep shadowed dark woodland-moss inner underskirt tucked strictly inside the leaves & hide
-    (Y = 0.912 down to jagged hem Y = 0.42) so looking into the diagonal front slit reveals rich
-    dark shadow depth behind the green leaves (zero bare teal hip/thigh peeking through!).
+    Two independent overlapping dark woodland-shadow half-liners (Right leg -X & Left leg +X)
+    tucked strictly inside the leaves & hide so legs can stride freely in Walk_Stalk WITHOUT
+    ever stretching a rubber sheet between the knees!
     """
-    nu, nv = 56, 20
+    nu, nv = 30, 18
     u_arr = np.linspace(0.0, 1.0, nu, dtype=np.float32)
     v_arr = np.linspace(0.0, 1.0, nv, dtype=np.float32)
     uu, vv = np.meshgrid(u_arr, v_arr, indexing="ij")
-    theta = (uu - 0.5) * 2.0 * np.pi
-    y_bot = 0.435 + 0.025 * np.sin(theta * 5.0)
-    Y = y_bot + vv * (0.942 - y_bot)
-    s = clamp((0.942 - Y) / 0.58, 0.0, 1.0)
-    rx = 0.123 + 0.064 * (s ** 0.85)
-    rz = 0.095 + 0.036 * (s ** 0.88)
-    P = np.stack([rx * np.sin(theta), Y, rz * np.cos(theta)], axis=-1).astype(np.float32)
-    v, n, uv, f = build_uv_grid_mesh(P, closed_u=False, closed_v=False, flip=False)
+
+    halves = []
+    side_tags = []
+    # Front-only independent dark shadow half-liners behind the diagonal front slit
+    # (back is already 100% covered by the solid back suede apron — never peeks out of the back!)
+    for s_id, th0, th1, r_pad in [(0, -1.15, 0.14, 0.0), (1, -0.14, 1.15, -0.003)]:
+        theta = th0 + uu * (th1 - th0)
+        y_bot = 0.485 + 0.020 * np.sin(theta * 4.0)
+        Y = y_bot + vv * (0.942 - y_bot)
+        s = clamp((0.942 - Y) / 0.56, 0.0, 1.0)
+        rx = 0.118 + 0.062 * (s ** 0.85) + r_pad
+        rz = 0.090 + 0.036 * (s ** 0.88) + r_pad
+        P = np.stack([rx * np.sin(theta), Y, rz * np.cos(theta)], axis=-1).astype(np.float32)
+        m = build_uv_grid_mesh(P, closed_u=False, closed_v=False, flip=False)
+        halves.append(m)
+        side_tags.append(np.full(len(m[0]), s_id, dtype=np.int8))
+
+    v, n, uv, f = merge_meshes(halves)
     return {
         "name": "Frog_Skirt_ShadowLiner",
         "verts": v,
         "normals": n,
         "uvs": uv,
         "faces": f,
+        "side_ids": np.concatenate(side_tags),
         "material": {
             "name": "woodland_shadow_liner",
-            "baseColorFactor": [0.055, 0.075, 0.045, 1.0],
+            "baseColorFactor": [0.045, 0.062, 0.038, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 0.96,
             "doubleSided": True,

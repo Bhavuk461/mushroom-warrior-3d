@@ -87,8 +87,12 @@ def make_frog_eye_textures(size=512):
 
     col = col * (1.0 - pupil_mask[..., None]) + np.array([0.025, 0.022, 0.018], dtype=np.float32) * pupil_mask[..., None]
 
+    # Crisp hand-inked dark limbal ring framing the golden-yellow comic iris (ref_head_eyes.png!)
+    ink_limbal = in_front.astype(np.float32) * smoothstep(0.76, 0.89, rad) * (1.0 - smoothstep(0.92, 0.99, rad))
+    col = col * (1.0 - ink_limbal[..., None] * 0.82) + np.array([0.04, 0.04, 0.035], dtype=np.float32) * (ink_limbal[..., None] * 0.82)
+
     # Subtle upper-lid ambient shadow
-    lid_shadow = smoothstep(0.32, 0.72, dy) * 0.32
+    lid_shadow = smoothstep(0.32, 0.72, dy) * 0.34
     col *= (1.0 - lid_shadow[..., None])
 
     base_png = array_to_png_bytes((np.clip(col, 0, 1) * 255).astype(np.uint8))
@@ -293,18 +297,57 @@ def build_frog_head_and_eyes():
     lip_band = in_mouth_x * in_front_m * (1.0 - smoothstep(lip_half_h * 0.55, lip_half_h * 1.15, np.abs(dy_v - lip_half_h * 0.55)))
     srgb = srgb * (1.0 - lip_band[:, None] * 0.92) + lip_plum * (lip_band[:, None] * 0.92)
 
-    mouth_line = in_mouth_x * in_front_m * (1.0 - smoothstep(0.0012, 0.0032, np.abs(dy_v + 0.0008)))
-    srgb = srgb * (1.0 - mouth_line[:, None] * 0.85) + ink_dark * (mouth_line[:, None] * 0.85)
+    # Crisp hand-inked upper lip outline + bold mouth slit (ref_head_eyes.png!)
+    upper_lip_outline = in_mouth_x * in_front_m * (1.0 - smoothstep(0.0010, 0.0026, np.abs(dy_v - lip_half_h * 1.15)))
+    srgb = srgb * (1.0 - upper_lip_outline[:, None] * 0.78) + ink_dark * (upper_lip_outline[:, None] * 0.78)
 
-    # Subtle nostril accents
+    mouth_line = in_mouth_x * in_front_m * (1.0 - smoothstep(0.0015, 0.0036, np.abs(dy_v + 0.0008)))
+    srgb = srgb * (1.0 - mouth_line[:, None] * 0.92) + ink_dark * (mouth_line[:, None] * 0.92)
+
+    # Crisp nostril ink marks
     nos_d = np.sqrt((av_x - 0.015) ** 2 + (vy - 1.607) ** 2 + (vz - 0.118) ** 2)
-    nos_mask = 1.0 - smoothstep(0.0018, 0.0040, nos_d)
-    srgb = srgb * (1.0 - nos_mask[:, None] * 0.58) + ink_dark * (nos_mask[:, None] * 0.58)
+    nos_mask = 1.0 - smoothstep(0.0022, 0.0044, nos_d)
+    srgb = srgb * (1.0 - nos_mask[:, None] * 0.85) + ink_dark * (nos_mask[:, None] * 0.85)
 
-    # Crisp eyelid liner shadow framing golden eyes
+    # Bold comic ink eyelid rim shadow framing golden eyes
     eye_d = np.sqrt((av_x - EX) ** 2 + (vy - EY) ** 2 + (vz - EZ) ** 2)
-    rim_dark = (1.0 - smoothstep(ER + 0.0008, ER + 0.0085, eye_d)) * 0.62
+    rim_dark = (1.0 - smoothstep(ER + 0.0010, ER + 0.0092, eye_d)) * 0.82
     srgb = srgb * (1.0 - rim_dark[:, None]) + ink_dark * rim_dark[:, None]
+
+    # --- HAND-INKED 2D SKETCH ACCENT STROKES ON FACE & THROAT (ref_head_eyes.png!) ---
+    def paint_ink_stroke(pts_2d, roi, r0=0.0011, r1=0.0024, strength=0.84):
+        if not np.any(roi):
+            return
+        p2 = verts[roi][:, [0, 1]]
+        c = np.asarray(pts_2d, dtype=np.float32)
+        diff = p2[:, None, :] - c[None, :, :]
+        md = np.sqrt(np.min(np.sum(diff * diff, axis=2), axis=1))
+        a = (1.0 - smoothstep(r0, r1, md)) * strength
+        srgb[roi] = srgb[roi] * (1.0 - a[:, None]) + ink_dark * a[:, None]
+
+    front_face = vz > 0.035
+    # Curved cheek crease strokes descending below both eyes!
+    for sgn in (-1.0, 1.0):
+        cheek_arc = [(sgn * (0.068 + 0.010 * (k / 19.0)), 1.592 - 0.034 * (k / 19.0)) for k in range(20)]
+        paint_ink_stroke(cheek_arc, front_face, r0=0.0010, r1=0.0024, strength=0.80)
+        # Subtle under-eye shadow fold line
+        under_eye = [(sgn * (0.056 + 0.028 * (k / 15.0)), 1.594 - 0.004 * math.sin((k / 15.0) * math.pi)) for k in range(16)]
+        paint_ink_stroke(under_eye, front_face, r0=0.0010, r1=0.0022, strength=0.72)
+
+    # Expressive chin-dimple & diagonal throat tendon pen strokes (exact ref_head_eyes.png details!)
+    chin_stroke1 = [(-0.010 + 0.028 * (k / 15.0), 1.522 + 0.007 * (k / 15.0)) for k in range(16)]
+    chin_stroke2 = [(-0.002 + 0.015 * (k / 11.0), 1.512 + 0.005 * (k / 11.0)) for k in range(12)]
+    neck_tendon_l = [(-0.044 + 0.022 * (k / 19.0), 1.494 - 0.040 * (k / 19.0)) for k in range(20)]
+    neck_tendon_l2 = [(-0.038 + 0.024 * (k / 17.0), 1.454 - 0.036 * (k / 17.0)) for k in range(18)]
+    neck_mid_line = [(-0.014 + 0.016 * (k / 17.0), 1.472 - 0.048 * (k / 17.0)) for k in range(18)]
+    for st, strg in [
+        (chin_stroke1, 0.84),
+        (chin_stroke2, 0.72),
+        (neck_tendon_l, 0.82),
+        (neck_tendon_l2, 0.76),
+        (neck_mid_line, 0.72),
+    ]:
+        paint_ink_stroke(st, vz > 0.018, r0=0.0012, r1=0.0025, strength=strg)
 
     # Exact delicate curved throat spiral tattoo (ref_head_eyes.png: high on viewer-right neck, tail sweeps down toward center-chest!)
     ts_pts = []
@@ -327,8 +370,8 @@ def build_frog_head_and_eyes():
         p2 = verts[neck_roi][:, [0, 1]]
         diff = p2[:, None, :] - ts_pts[None, :, :]
         min_d = np.sqrt(np.min(np.sum(diff * diff, axis=2), axis=1))
-        tat_alpha = 1.0 - smoothstep(0.0011, 0.0022, min_d)
-        srgb[neck_roi] = srgb[neck_roi] * (1.0 - tat_alpha[:, None] * 0.88) + ink_dark * (tat_alpha[:, None] * 0.88)
+        tat_alpha = 1.0 - smoothstep(0.0014, 0.0026, min_d)
+        srgb[neck_roi] = srgb[neck_roi] * (1.0 - tat_alpha[:, None] * 0.94) + ink_dark * (tat_alpha[:, None] * 0.94)
 
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
     linear_cols = np.power(srgb, 2.2).astype(np.float32)

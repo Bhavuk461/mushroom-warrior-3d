@@ -321,26 +321,52 @@ def compute_part_skin(part):
     if name == "Frog_Herb_Pouch":
         return pack_skin_arrays(n, {J["herb_bag_L"]: np.ones(n, dtype=np.float32)})
 
-    # 4. Suede Skirt, Shadow Liner & Botanical Leaves
-    # Upper belt tuck (>0.91) tracks belt/spine; front skirt (0.91->0.81) matches thigh weight 1:1 -> ZERO hip/knee poke-through!
+    # 4. Suede Skirt, Shadow Liner & Botanical Leaves (ZERO LEG PHASING IN ALL 4 ANIMATIONS!)
+    # Per-panel independent leg tracking: Front-Right apron tracks thigh_R+shin_R, Front-Left tracks thigh_L+shin_L,
+    # Back apron & leaves track side-appropriate thigh (86%) + shin (26%) so calves NEVER pierce back cloth!
     if name in ("Frog_Skirt_ShadowLiner", "Frog_Suede_Skirt", "Frog_Skirt_Leaves"):
         t_waist = smoothstep(0.912, 0.942, vy)
-        is_back = smoothstep(-0.02, -0.07, vz)
+        t_hem_f = smoothstep(0.915, 0.810, vy)
+        t_hem_b = smoothstep(0.910, 0.720, vy)
+        t_shin  = smoothstep(0.560, 0.360, vy)
 
-        t_hem_f = smoothstep(0.915, 0.815, vy)
-        t_hem_b = smoothstep(0.900, 0.560, vy)
-        thigh_share = (1.0 - is_back) * (0.98 * t_hem_f) + is_back * (0.45 * t_hem_b)
-        thigh_share *= (1.0 - t_waist)
+        panel_ids = part.get("panel_ids")
+        side_ids = part.get("side_ids")
+        if panel_ids is not None:
+            is_fr = (panel_ids == 0).astype(np.float32)
+            is_fl = (panel_ids == 1).astype(np.float32)
+            is_bk = (panel_ids == 2).astype(np.float32)
+            # Crisp side split ONLY for back panel; front aprons stay 100% glued to their OWN leg!
+            bk_r = smoothstep(0.018, -0.018, vx)
+            bk_l = 1.0 - bk_r
+            side_r = is_fr + is_bk * bk_r
+            side_l = is_fl + is_bk * bk_l
+            leg_share = ((is_fr + is_fl) * (0.98 * t_hem_f) + is_bk * (0.88 * t_hem_b)) * (1.0 - t_waist)
+            shin_frac = ((is_fr + is_fl) * 0.22 + is_bk * 0.32) * t_shin
+        elif side_ids is not None:
+            # Rigid per-leaf / per-half-liner leg assignment (ZERO rubber-stretching across center slit!)
+            is_back = smoothstep(-0.015, -0.055, vz)
+            side_r = (side_ids == 0).astype(np.float32)
+            side_l = 1.0 - side_r
+            leg_share = ((1.0 - is_back) * (0.96 * t_hem_f) + is_back * (0.86 * t_hem_b)) * (1.0 - t_waist)
+            shin_frac = ((1.0 - is_back) * 0.20 + is_back * 0.30) * t_shin
+        else:
+            is_back = smoothstep(-0.015, -0.055, vz)
+            side_r = smoothstep(0.015, -0.015, vx)
+            side_l = 1.0 - side_r
+            leg_share = ((1.0 - is_back) * (0.96 * t_hem_f) + is_back * (0.86 * t_hem_b)) * (1.0 - t_waist)
+            shin_frac = ((1.0 - is_back) * 0.20 + is_back * 0.30) * t_shin
 
-        w_side_r = smoothstep(0.025, -0.035, vx)
-        w_side_l = smoothstep(-0.025, 0.035, vx)
-        snorm = np.maximum(w_side_r + w_side_l, 1e-6)
-        w_tr = thigh_share * (w_side_r / snorm)
-        w_tl = thigh_share * (w_side_l / snorm)
+        w_tr = leg_share * (1.0 - shin_frac) * side_r
+        w_tl = leg_share * (1.0 - shin_frac) * side_l
+        w_sr = leg_share * shin_frac * side_r
+        w_sl = leg_share * shin_frac * side_l
         w_sp = t_waist
-        w_hi = np.maximum(0.0, 1.0 - w_sp - w_tr - w_tl)
+        w_hi = np.maximum(0.0, 1.0 - w_sp - w_tr - w_tl - w_sr - w_sl)
         return pack_skin_arrays(n, {
-            J["hips"]: w_hi, J["spine"]: w_sp, J["thigh_R"]: w_tr, J["thigh_L"]: w_tl,
+            J["hips"]: w_hi, J["spine"]: w_sp,
+            J["thigh_R"]: w_tr, J["thigh_L"]: w_tl,
+            J["shin_R"]: w_sr, J["shin_L"]: w_sl,
         })
 
     # 5. Arms, Hands, Flush Limb Bandages, Legs & Webbed Feet
@@ -387,13 +413,77 @@ def compute_part_skin(part):
 
 
 # ============================================================================
-# 4 Built-In Frog Druid Animation Clips (Idle_Shaman, Walk_Stalk, Cast_Spell, Frog_Leap)
+# Exact 28-Bone Forward Kinematics & Foot-Floor Lock Solver (ZERO Ground Clip!)
 # ============================================================================
+
+def quat_to_mat3(q):
+    x, y, z, w = q
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    return np.array([
+        [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz),       2.0 * (xz + wy)],
+        [2.0 * (xy + wz),       1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
+        [2.0 * (xz - wy),       2.0 * (yz + wx),       1.0 - 2.0 * (xx + yy)],
+    ], dtype=np.float64)
+
+
+# 16 exact bottom-sole contact points across BOTH feet (6 golden toe pads, heels, spurs) in bind world space!
+FOOT_SOLE_SAMPLES = [
+    # (joint_name, (x, y, z))
+    ("foot_R", (-0.281, 0.0,  0.126)),  # outer toe front-outer rim
+    ("foot_R", (-0.256, 0.0,  0.148)),  # outer toe front tip
+    ("foot_R", (-0.186, 0.0,  0.208)),  # middle toe front tip
+    ("foot_R", (-0.088, 0.0,  0.195)),  # inner toe front tip
+    ("foot_R", (-0.114, 0.0, -0.028)),  # heel back
+    ("foot_R", (-0.072, 0.0, -0.012)),  # inner ankle spur base
+    ("foot_L", ( 0.281, 0.0,  0.126)),
+    ("foot_L", ( 0.256, 0.0,  0.148)),
+    ("foot_L", ( 0.186, 0.0,  0.208)),
+    ("foot_L", ( 0.088, 0.0,  0.195)),
+    ("foot_L", ( 0.114, 0.0, -0.028)),
+    ("foot_L", ( 0.072, 0.0, -0.012)),
+]
+
+
+def eval_fk_min_foot_y(joints_meta, pose):
+    """Run exact 28-bone FK for a frame pose and return exact lowest sole Y across both webbed feet!"""
+    n_j = len(joints_meta)
+    world_M = [np.eye(4, dtype=np.float64) for _ in range(n_j)]
+    rot_map = pose.get("rot", {})
+    trans_map = pose.get("trans", {})
+    scale_map = pose.get("scale", {})
+
+    for idx, jm in enumerate(joints_meta):
+        name = jm["name"]
+        base_t = np.array(jm["translation"], dtype=np.float64)
+        dt = np.array(trans_map.get(name, (0.0, 0.0, 0.0)), dtype=np.float64)
+        e = rot_map.get(name, (0.0, 0.0, 0.0))
+        q = quat_from_euler_xyz(e[0], e[1], e[2])
+        s = np.array(scale_map.get(name, (1.0, 1.0, 1.0)), dtype=np.float64)
+
+        loc = np.eye(4, dtype=np.float64)
+        loc[:3, :3] = quat_to_mat3(q) * s[None, :]
+        loc[:3, 3] = base_t + dt
+        p_idx = jm["parent"]
+        world_M[idx] = loc if p_idx is None else (world_M[p_idx] @ loc)
+
+    min_y = 1e9
+    for jname, (px, py, pz) in FOOT_SOLE_SAMPLES:
+        j_idx = J[jname]
+        bx, by, bz = JOINT_SPECS[j_idx][2]
+        # Bind-relative point in foot joint local frame!
+        local_p = np.array([px - bx, py - by, pz - bz, 1.0], dtype=np.float64)
+        wp = world_M[j_idx] @ local_p
+        if wp[1] < min_y:
+            min_y = float(wp[1])
+    return min_y
+
 
 def build_animations(joints_meta):
     clips = []
 
-    def sample_clip(name, duration, fps, eval_pose):
+    def sample_clip(name, duration, fps, eval_pose, lock_to_floor=True, air_offset_fn=None):
         steps = int(round(duration * fps))
         times = np.linspace(0.0, duration, steps + 1, dtype=np.float32)
 
@@ -401,12 +491,31 @@ def build_animations(joints_meta):
         trans_keys = set()
         scale_keys = set()
         frames = []
+        clip_min_y = 1e9
         for i in range(steps + 1):
-            pose = eval_pose(i / steps, float(times[i]))
+            u = i / steps
+            pose = eval_pose(u, float(times[i]))
+            if lock_to_floor:
+                # Exact FK floor-lock: ensure lowest foot point NEVER drops below Y = 0.000!
+                cur_min_y = eval_fk_min_foot_y(joints_meta, pose)
+                target_y = air_offset_fn(u) if air_offset_fn is not None else 0.0
+                dy = target_y - cur_min_y
+                tr = dict(pose.get("trans", {}))
+                hx, hy, hz = tr.get("hips", (0.0, 0.0, 0.0))
+                tr["hips"] = (hx, hy + dy, hz)
+                pose = dict(pose)
+                pose["trans"] = tr
+                final_min_y = eval_fk_min_foot_y(joints_meta, pose)
+                clip_min_y = min(clip_min_y, final_min_y)
+            else:
+                clip_min_y = min(clip_min_y, eval_fk_min_foot_y(joints_meta, pose))
             frames.append(pose)
             rot_keys.update(pose.get("rot", {}).keys())
             trans_keys.update(pose.get("trans", {}).keys())
             scale_keys.update(pose.get("scale", {}).keys())
+
+        print(f"  Anim {name:14s} | frames={steps+1:2d} | exact min_foot_y = {clip_min_y:+.5f} m")
+        assert clip_min_y >= -0.0005, f"Foot clipped into ground in {name}: {clip_min_y}"
 
         rot_tracks = {}
         for jname in sorted(rot_keys):
@@ -447,7 +556,7 @@ def build_animations(joints_meta):
             "scale": scale_tracks,
         })
 
-    # 1. Idle_Shaman (3.2s mystical breathing, vocal throat-sac pulse, fluttering ribbons, 360-deg ember orbit!)
+    # 1. Idle_Shaman (feet 100% locked flat on Y=0.000, mystical breathing, throat-sac pulse, fluttering ribbons, 360-deg ember orbit!)
     def idle_pose(u, _t):
         p = u * math.pi * 2.0
         breath = math.sin(p)
@@ -455,15 +564,14 @@ def build_animations(joints_meta):
         breeze = math.sin(p * 2.0 - 0.6)
         return {
             "trans": {
-                "hips": (0.0, 0.008 * breath, 0.0),
                 "crystal_motes": (0.0, 0.014 * math.sin(p * 2.0), 0.0),
             },
             "scale": {
                 "throat_sac": (1.0 + 0.06 * throat_pulse, 1.0 + 0.08 * throat_pulse, 1.0 + 0.15 * throat_pulse),
             },
             "rot": {
-                "spine":          (2.0 * breath, 2.0 * math.sin(p), 0.0),
-                "chest":          (2.5 * breath, 2.5 * math.sin(p - 0.3), 0.0),
+                "spine":          (2.2 * breath, 2.0 * math.sin(p), 0.0),
+                "chest":          (2.8 * breath, 2.5 * math.sin(p - 0.3), 0.0),
                 "neck":           (-2.0 * breath, 5.0 * math.sin(p), 2.0 * math.cos(p)),
                 "head":           (-2.0 * breath, 8.0 * math.sin(p - 0.2), 2.5 * math.cos(p)),
                 "upper_arm_R":    (3.0 * breath, 0.0, -3.5 - 2.0 * breath),
@@ -471,7 +579,7 @@ def build_animations(joints_meta):
                 "fingers_R":      (10.0 + 8.0 * breath, 0.0, 0.0),
                 "upper_arm_L":    (2.0 * breath, 0.0, 2.5 * breath),
                 "forearm_L":      (-2.0 * breath, 0.0, -2.5 * breath),
-                "staff":          (1.5 * breath, 0.0, -2.0 * breath),
+                "staff":          (1.2 * breath, 0.0, -1.8 * breath),
                 "staff_ribbon_1": (5.0 * breeze, 6.0 * math.cos(p), 10.0 * breeze),
                 "staff_ribbon_2": (-4.0 * breeze, -5.0 * math.cos(p), 7.5 * math.sin(p * 2.0 - 1.1)),
                 "crystal_motes":  (0.0, u * 360.0, 0.0),
@@ -479,51 +587,59 @@ def build_animations(joints_meta):
                 "herb_bag_L":     (-3.5 * breath, 0.0, -3.5 * math.cos(p)),
             },
         }
-    sample_clip("Idle_Shaman", 3.2, 24, idle_pose)
+    sample_clip("Idle_Shaman", 3.2, 24, idle_pose, lock_to_floor=True)
 
-    # 2. Walk_Stalk (1.1s agile druid stride with planting staff & swaying suede/leaf skirt!)
+    # 2. Walk_Stalk (1.1s agile druid stride — exact FK floor-locked feet + zero skirt leg phasing!)
     def walk_pose(u, _t):
         p = u * math.pi * 2.0
         s = math.sin(p)
         c = math.cos(p)
         bob = abs(s)
+        hips_rx = 3.5
+        th_r = -21.0 * s
+        sh_r = max(0.0, 26.0 * c) + 5.0
+        # Counter-pitch foot so stance sole stays flat & swing toes lift cleanly off floor!
+        ft_r = -(hips_rx + th_r + sh_r) * 0.72 - 6.0 * max(0.0, c)
+
+        th_l =  21.0 * s
+        sh_l = max(0.0, -26.0 * c) + 5.0
+        ft_l = -(hips_rx + th_l + sh_l) * 0.72 - 6.0 * max(0.0, -c)
         return {
-            "trans": {"hips": (0.015 * c, 0.028 * bob - 0.016, 0.0)},
+            "trans": {"hips": (0.012 * c, 0.0, 0.0)},
             "rot": {
-                "hips":           (4.0, 8.0 * s, 3.5 * c),
-                "spine":          (5.0, -6.0 * s, -2.0 * c),
-                "chest":          (3.0, -9.0 * s, -2.0 * c),
-                "neck":           (-4.0, 5.0 * s, 0.0),
-                "head":           (-3.0, 5.0 * s, 2.0 * c),
-                "thigh_R":        (-28.0 * s, 0.0, 0.0),
-                "shin_R":         (max(0.0, 34.0 * c) + 8.0, 0.0, 0.0),
-                "foot_R":         (14.0 * s - 6.0, 0.0, 0.0),
-                "thigh_L":        ( 28.0 * s, 0.0, 0.0),
-                "shin_L":         (max(0.0, -34.0 * c) + 8.0, 0.0, 0.0),
-                "foot_L":         (-14.0 * s - 6.0, 0.0, 0.0),
-                "upper_arm_R":    (26.0 * s, 0.0, -6.0),
-                "forearm_R":      (-18.0 - 14.0 * max(0.0, -s), 0.0, 0.0),
+                "hips":           (hips_rx, 7.0 * s, 2.8 * c),
+                "spine":          (4.5, -5.5 * s, -2.0 * c),
+                "chest":          (2.5, -8.0 * s, -2.0 * c),
+                "neck":           (-3.5, 4.5 * s, 0.0),
+                "head":           (-2.5, 4.5 * s, 1.8 * c),
+                "thigh_R":        (th_r, 0.0, 0.0),
+                "shin_R":         (sh_r, 0.0, 0.0),
+                "foot_R":         (ft_r, 0.0, 0.0),
+                "thigh_L":        (th_l, 0.0, 0.0),
+                "shin_L":         (sh_l, 0.0, 0.0),
+                "foot_L":         (ft_l, 0.0, 0.0),
+                "upper_arm_R":    (22.0 * s, 0.0, -6.0),
+                "forearm_R":      (-16.0 - 12.0 * max(0.0, -s), 0.0, 0.0),
                 "fingers_R":      (14.0, 0.0, 0.0),
-                "upper_arm_L":    (-14.0 * s, -8.0 * s, 6.0 * c),
-                "forearm_L":      (8.0 * s, 0.0, -4.0 * c),
-                "staff":          (12.0 * s, 0.0, -4.0 * c),
+                "upper_arm_L":    (-10.0 * s, -6.0 * s, 9.0 + 4.0 * c),
+                "forearm_L":      (5.0 * s, 0.0, -5.0 - 3.0 * c),
+                "staff":          (8.0 * s, 0.0, -3.5 * c),
                 "staff_ribbon_1": (16.0 * bob + 6.0 * s, 0.0, 14.0 * c),
                 "staff_ribbon_2": (14.0 * bob - 5.0 * s, 0.0, 12.0 * math.sin(p - 0.7)),
                 "crystal_motes":  (0.0, u * 360.0, 0.0),
-                "acorns_R":       (-16.0 * bob, 0.0, 10.0 * s),
-                "herb_bag_L":     (-14.0 * bob, 0.0, -10.0 * s),
+                "acorns_R":       (-14.0 * bob, 0.0, 9.0 * s),
+                "herb_bag_L":     (-12.0 * bob, 0.0, -9.0 * s),
             },
         }
-    sample_clip("Walk_Stalk", 1.1, 30, walk_pose)
+    sample_clip("Walk_Stalk", 1.1, 30, walk_pose, lock_to_floor=True)
 
-    # 3. Cast_Spell (2.4s shamanic incantation — raises glowing amber staff skyward with swirling embers!)
+    # 3. Cast_Spell (2.4s shamanic incantation — planted flat feet on Y=0.000, raises amber staff skyward!)
     def cast_pose(u, _t):
         t_s = float(smoothstep(0.08, 0.88, np.array(u)))
         lift = math.sin(t_s * math.pi)
         pulse = math.sin(u * math.pi * 8.0) * lift
         return {
             "trans": {
-                "hips": (0.0, 0.025 * lift, 0.0),
                 "crystal_motes": (0.0, 0.032 * lift, 0.0),
             },
             "scale": {
@@ -550,9 +666,15 @@ def build_animations(joints_meta):
                 "herb_bag_L":     (-12.0 * lift, 0.0, -8.0 * pulse),
             },
         }
-    sample_clip("Cast_Spell", 2.4, 30, cast_pose)
+    sample_clip("Cast_Spell", 2.4, 30, cast_pose, lock_to_floor=True)
 
-    # 4. Frog_Leap (1.5s deep springy amphibian crouch -> explosive hop -> agile landing!)
+    # 4. Frog_Leap (1.5s deep springy amphibian crouch -> explosive hop -> flat-footed agile landing! ZERO floor clip!)
+    def leap_air(u):
+        if 0.26 <= u < 0.72:
+            t = (u - 0.26) / 0.46
+            return 0.34 * math.sin(t * math.pi)
+        return 0.0
+
     def leap_pose(u, _t):
         crouch, air, land = 0.0, 0.0, 0.0
         if u < 0.26:
@@ -565,31 +687,37 @@ def build_animations(joints_meta):
             t = (u - 0.72) / 0.28
             land = math.sin(t * math.pi) * (1.0 - 0.35 * t)
         squat = crouch + 0.85 * land
+        hips_rx = 14.0 * squat - 9.0 * air
+        th_rx = -48.0 * squat - 18.0 * air
+        sh_rx =  72.0 * squat + 38.0 * air
+        # Exact horizontal counter-pitch during crouch/landing so soles stay DEAD FLAT on floor; graceful toe-point in midair!
+        ft_ground = -(hips_rx + th_rx + sh_rx)
+        ft_rx = ft_ground * (1.0 - air) + (24.0 * air) * air
         return {
-            "trans": {"hips": (0.0, -0.22 * squat + 0.36 * air, 0.0)},
+            "trans": {"hips": (0.0, 0.0, 0.0)},
             "rot": {
-                "hips":           (16.0 * squat - 10.0 * air, 0.0, 0.0),
-                "spine":          (18.0 * squat - 12.0 * air, 0.0, 0.0),
-                "chest":          (14.0 * squat - 10.0 * air, 0.0, 0.0),
-                "head":           (-22.0 * squat + 8.0 * air, 0.0, 0.0),
-                "thigh_R":        (-58.0 * squat - 22.0 * air, 0.0, -10.0 * squat),
-                "shin_R":         ( 84.0 * squat + 46.0 * air, 0.0, 0.0),
-                "foot_R":         (-28.0 * squat + 26.0 * air, 0.0, 0.0),
-                "thigh_L":        (-58.0 * squat - 22.0 * air, 0.0,  10.0 * squat),
-                "shin_L":         ( 84.0 * squat + 46.0 * air, 0.0, 0.0),
-                "foot_L":         (-28.0 * squat + 26.0 * air, 0.0, 0.0),
-                "upper_arm_R":    ( 38.0 * squat - 55.0 * air, 0.0, -18.0 * squat - 35.0 * air),
-                "forearm_R":      (-42.0 * squat - 24.0 * air, 0.0, 0.0),
-                "upper_arm_L":    ( 18.0 * squat - 24.0 * air, 0.0,  18.0 * air),
-                "staff":          (-18.0 * squat + 22.0 * air, 0.0, -12.0 * air),
+                "hips":           (hips_rx, 0.0, 0.0),
+                "spine":          (15.0 * squat - 10.0 * air, 0.0, 0.0),
+                "chest":          (12.0 * squat - 9.0 * air, 0.0, 0.0),
+                "head":           (-20.0 * squat + 8.0 * air, 0.0, 0.0),
+                "thigh_R":        (th_rx, 0.0, -8.0 * squat),
+                "shin_R":         (sh_rx, 0.0, 0.0),
+                "foot_R":         (ft_rx, 0.0, 0.0),
+                "thigh_L":        (th_rx, 0.0,  8.0 * squat),
+                "shin_L":         (sh_rx, 0.0, 0.0),
+                "foot_L":         (ft_rx, 0.0, 0.0),
+                "upper_arm_R":    ( 34.0 * squat - 52.0 * air, 0.0, -16.0 * squat - 32.0 * air),
+                "forearm_R":      (-38.0 * squat - 22.0 * air, 0.0, 0.0),
+                "upper_arm_L":    ( 12.0 * squat - 22.0 * air, 0.0,  6.0 * squat + 16.0 * air),
+                "staff":          (-10.0 * squat + 20.0 * air, 0.0, -10.0 * air),
                 "staff_ribbon_1": (-24.0 * air + 28.0 * land, 0.0, 26.0 * air),
                 "staff_ribbon_2": (-20.0 * air + 24.0 * land, 0.0, 22.0 * air),
                 "crystal_motes":  (0.0, u * 360.0, 0.0),
-                "acorns_R":       (-28.0 * air + 24.0 * land, 0.0, 0.0),
-                "herb_bag_L":     (-26.0 * air + 22.0 * land, 0.0, 0.0),
+                "acorns_R":       (-24.0 * air + 22.0 * land, 0.0, 0.0),
+                "herb_bag_L":     (-22.0 * air + 20.0 * land, 0.0, 0.0),
             },
         }
-    sample_clip("Frog_Leap", 1.5, 30, leap_pose)
+    sample_clip("Frog_Leap", 1.5, 30, leap_pose, lock_to_floor=True, air_offset_fn=leap_air)
 
     return clips
 

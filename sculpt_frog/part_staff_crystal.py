@@ -83,16 +83,18 @@ def make_driftwood_bark_pbr(w=512, h=1024):
 
     height = np.clip(0.54 * fissures + 0.30 * grain_long + 0.16 * n_fine, 0.0, 1.0)
 
-    c_mid = np.array([0.44, 0.28, 0.16], dtype=np.float32)
-    c_hi  = np.array([0.58, 0.40, 0.24], dtype=np.float32)
-    c_dk  = np.array([0.16, 0.09, 0.05], dtype=np.float32)
+    # Bold jet-black hand-inked driftwood bark grain lines & deep crevices (ref_staff_top.png!)
+    c_mid = np.array([0.50, 0.32, 0.19], dtype=np.float32)
+    c_hi  = np.array([0.62, 0.42, 0.25], dtype=np.float32)
+    c_ink = np.array([0.045, 0.03, 0.02], dtype=np.float32)
 
     t = clamp(0.25 + 0.55 * fissures + 0.20 * (grain_long - 0.5), 0.0, 1.0)
     rgb = c_mid[None, None, :] * (1.0 - t[..., None]) + c_hi[None, None, :] * t[..., None]
-    crev = clamp((1.0 - fissures) * 0.85, 0.0, 0.90)
-    rgb = rgb * (1.0 - crev[..., None]) + c_dk[None, None, :] * crev[..., None]
+    # Crisp jet-black ink lines along every bark fissure valley!
+    ink_lines = 1.0 - smoothstep(0.08, 0.30, fissures)
+    rgb = rgb * (1.0 - (ink_lines * 0.94)[..., None]) + c_ink[None, None, :] * (ink_lines * 0.94)[..., None]
 
-    rough = clamp(0.80 + 0.15 * crev - 0.06 * grain_long, 0.72, 0.98)
+    rough = clamp(0.82 + 0.14 * ink_lines - 0.04 * grain_long, 0.74, 0.98)
     mr = np.zeros((h, w, 3), dtype=np.uint8)
     mr[..., 1] = (rough * 255).astype(np.uint8)
 
@@ -114,40 +116,41 @@ def make_weathered_staff_cloth_pbr(size=512, is_ribbon=False):
     weft = 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 100.0 - slub * 1.4)
     weave = 0.5 * warp + 0.5 * weft
 
-    c_hi  = np.array([0.82, 0.77, 0.65], dtype=np.float32)
-    c_mid = np.array([0.67, 0.61, 0.49], dtype=np.float32)
-    c_dk  = np.array([0.24, 0.20, 0.15], dtype=np.float32)
+    c_hi  = np.array([0.85, 0.80, 0.68], dtype=np.float32)
+    c_mid = np.array([0.72, 0.66, 0.54], dtype=np.float32)
+    c_ink = np.array([0.045, 0.04, 0.035], dtype=np.float32)
 
     if not is_ribbon:
-        # Irregular criss-crossing wrapped linen strips matching ref_staff_top.png!
+        # Bold jet-black hand-inked criss-cross wrap lines & tucked shadow wedges (exact ref_staff_top.png!)
         p1 = vv * 7.5 + uu * 2.0 + (slub - 0.5) * 0.35
         f1 = p1 - np.floor(p1)
         s1 = smoothstep(0.0, 0.16, f1) * (1.0 - 0.18 * smoothstep(0.84, 1.0, f1))
-        c1 = 1.0 - smoothstep(0.0, 0.12, f1)
+        line1 = 1.0 - smoothstep(0.022, 0.065, np.minimum(f1, 1.0 - f1))
+        wedge1 = 1.0 - smoothstep(0.0, 0.20 * (0.5 + 0.5 * slub), f1)
 
         p2 = vv * 6.0 - uu * 2.0 + 0.38 + (slub - 0.5) * 0.35
         f2 = p2 - np.floor(p2)
         s2 = smoothstep(0.0, 0.16, f2)
-        c2 = 1.0 - smoothstep(0.0, 0.12, f2)
+        line2 = 1.0 - smoothstep(0.022, 0.065, np.minimum(f2, 1.0 - f2))
 
         tm = smoothstep(0.32, 0.68, 0.5 + 0.5 * np.sin(vv * 2.0 * np.pi * 4.0 + uu * 2.0 * np.pi))
         strip_h = tm * s1 + (1.0 - tm) * s2
-        crev = clamp(np.maximum(c1 * (0.45 + 0.55 * tm), c2 * (0.45 + 0.55 * (1.0 - tm))), 0.0, 1.0)
+        end_ink = np.maximum(1.0 - smoothstep(0.0, 0.028, vv), smoothstep(0.972, 1.0, vv))
         height = np.clip(0.56 * strip_h + 0.28 * weave + 0.16 * slub, 0.0, 1.0)
         t = clamp(0.35 + 0.45 * strip_h + 0.12 * (weave - 0.5), 0.0, 1.0)
-        sh_amt = clamp(crev * 0.80 + (1.0 - strip_h) * 0.16, 0.0, 0.86)
+        sh_amt = clamp(np.maximum.reduce([line1 * 0.96, line2 * 0.92, wedge1 * 0.85, end_ink * 0.95]), 0.0, 0.96)
     else:
-        # Soft weathered tattered linen ribbon with darkened frayed margins & subtle fold creases!
+        # Crisp jet-black comic ink outlines along ribbon edges & ragged frayed tips (ref_staff_top.png!)
         edge_d = np.minimum(uu, 1.0 - uu)
-        edge_fray = 1.0 - smoothstep(0.0, 0.12, edge_d)
-        tail_wear = smoothstep(0.70, 1.0, vv) * (0.4 + 0.6 * slub)
+        edge_ink = 1.0 - smoothstep(0.022, 0.072, edge_d + (slub - 0.5) * 0.015)
+        tail_ink = smoothstep(0.88, 0.99, vv) * 0.85
         fold = 0.5 + 0.5 * np.sin(uu * 2.0 * np.pi * 1.5 + vv * 5.0 + slub * 2.0)
         height = np.clip(0.45 * weave + 0.30 * fold + 0.25 * slub, 0.0, 1.0)
-        t = clamp(0.35 + 0.40 * fold + 0.18 * (slub - 0.5), 0.0, 1.0)
-        sh_amt = clamp(edge_fray * 0.55 + tail_wear * 0.38 + (1.0 - fold) * 0.15, 0.0, 0.78)
+        t = clamp(0.40 + 0.40 * fold + 0.15 * (slub - 0.5), 0.0, 1.0)
+        sh_amt = clamp(np.maximum.reduce([edge_ink * 0.95, tail_ink, (1.0 - fold) * 0.20]), 0.0, 0.96)
 
     rgb = c_mid[None, None, :] * (1.0 - t[..., None]) + c_hi[None, None, :] * t[..., None]
-    rgb = rgb * (1.0 - sh_amt[..., None]) + c_dk[None, None, :] * sh_amt[..., None]
+    rgb = rgb * (1.0 - sh_amt[..., None]) + c_ink[None, None, :] * sh_amt[..., None]
 
     rough = clamp(0.86 + 0.11 * sh_amt, 0.80, 0.98)
     mr = np.zeros((size, size, 3), dtype=np.uint8)
@@ -166,14 +169,18 @@ def make_raw_amber_pbr(size=512):
     n2 = fbm_2d(size, size, octaves=6, seed=1213, tileable=True)
     # Sharp chipped crystal facet planes + organic dark internal moss/fossil wisps
     facets = np.floor(n1 * 6.0) / 6.0 * 0.45 + n1 * 0.55
-    veins = np.exp(-(((n2 - 0.50) / 0.055) ** 2))
+    # Crisp jet-black comic facet edges & dark jagged internal fossil veins (ref_staff_top.png!)
+    veins = np.exp(-(((n2 - 0.50) / 0.042) ** 2))
+    facet_steps = np.abs(n1 * 6.0 - np.round(n1 * 6.0))
+    facet_ink = 1.0 - smoothstep(0.0, 0.065, facet_steps)
 
-    c_hi  = np.array([1.00, 0.84, 0.32], dtype=np.float32)  # sunlit liquid gold
-    c_mid = np.array([0.92, 0.62, 0.16], dtype=np.float32)  # rich warm amber
-    c_dk  = np.array([0.34, 0.16, 0.04], dtype=np.float32)  # deep fossil inclusion
+    c_hi  = np.array([1.00, 0.86, 0.36], dtype=np.float32)
+    c_mid = np.array([0.92, 0.64, 0.18], dtype=np.float32)
+    c_ink = np.array([0.07, 0.04, 0.02], dtype=np.float32)
 
     rgb = c_mid[None, None, :] * (1.0 - facets[..., None]) + c_hi[None, None, :] * facets[..., None]
-    rgb = rgb * (1.0 - (veins * 0.62)[..., None]) + c_dk[None, None, :] * (veins * 0.62)[..., None]
+    dark_m = clamp(np.maximum(veins * 0.86, facet_ink * 0.72), 0.0, 0.94)
+    rgb = rgb * (1.0 - dark_m[..., None]) + c_ink[None, None, :] * dark_m[..., None]
 
     rough = clamp(0.14 + 0.22 * veins + 0.10 * (1.0 - facets), 0.10, 0.48)
     mr = np.zeros((size, size, 3), dtype=np.uint8)

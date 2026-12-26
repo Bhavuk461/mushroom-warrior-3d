@@ -497,7 +497,10 @@ def write_textured_glb(
     accessors = []
     images = []
     textures = []
-    samplers = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
+    samplers = [
+        {"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497},  # 0: Smooth linear PBR
+        {"magFilter": 9728, "minFilter": 9728, "wrapS": 10497, "wrapT": 10497},  # 1: Crisp GL_NEAREST Pixel Art!
+    ]
     materials = []
     meshes = []
     extensions_used = set()
@@ -535,37 +538,39 @@ def write_textured_glb(
 
     png_tex_cache = {}
 
-    def add_png_texture(png_bytes):
-        if png_bytes in png_tex_cache:
-            return png_tex_cache[png_bytes]
+    def add_png_texture(png_bytes, sampler_idx=0):
+        key = (png_bytes, sampler_idx)
+        if key in png_tex_cache:
+            return png_tex_cache[key]
         bv_idx = append_bytes(png_bytes, None)
         img_idx = len(images)
         images.append({"bufferView": bv_idx, "mimeType": "image/png"})
         tex_idx = len(textures)
-        textures.append({"sampler": 0, "source": img_idx})
-        png_tex_cache[png_bytes] = tex_idx
+        textures.append({"sampler": sampler_idx, "source": img_idx})
+        png_tex_cache[key] = tex_idx
         return tex_idx
 
     # Build materials & meshes
     mesh_node_entries = []
     for part in parts:
         m = part["material"]
+        samp_idx = 1 if m.get("pixelArt") else 0
         pbr = {
             "baseColorFactor": m.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0]),
             "metallicFactor": m.get("metallicFactor", 0.0),
             "roughnessFactor": m.get("roughnessFactor", 0.65),
         }
         if m.get("baseColorPng"):
-            pbr["baseColorTexture"] = {"index": add_png_texture(m["baseColorPng"])}
+            pbr["baseColorTexture"] = {"index": add_png_texture(m["baseColorPng"], samp_idx)}
         if m.get("mrPng"):
-            pbr["metallicRoughnessTexture"] = {"index": add_png_texture(m["mrPng"])}
+            pbr["metallicRoughnessTexture"] = {"index": add_png_texture(m["mrPng"], samp_idx)}
 
         mat_def = {"name": m.get("name", part["name"] + "_mat"), "pbrMetallicRoughness": pbr}
         if m.get("doubleSided"):
             mat_def["doubleSided"] = True
         if m.get("normalPng"):
             mat_def["normalTexture"] = {
-                "index": add_png_texture(m["normalPng"]),
+                "index": add_png_texture(m["normalPng"], samp_idx),
                 "scale": m.get("normalScale", 1.0),
             }
         if m.get("emissiveFactor"):

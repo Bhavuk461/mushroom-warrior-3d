@@ -26,6 +26,18 @@ from core import (
     array_to_png_bytes,
     write_textured_glb,
 )
+from pixel_art import (
+    PALETTE_LINEN,
+    PALETTE_RUSSET_LEATHER,
+    PALETTE_MAHOGANY_BELT,
+    PALETTE_SILVER_FUR,
+    PALETTE_BUCKLE,
+    PALETTE_GOURDS,
+    pixelize_highres_albedo,
+    make_pixel_normal_png,
+    make_pixel_mr_png,
+    quantize_palette_dither,
+)
 
 
 # ============================================================================
@@ -163,14 +175,12 @@ def make_chest_linen_pbr(size=1024):
     rgb = rgb * (1.0 - ink_total[..., None]) + ink_black[None, None, :] * ink_total[..., None]
 
     height = np.clip(0.55 * strip_h + 0.25 * weave + 0.10 * slub - 0.18 * ink_total, 0.0, 1.0)
-    rough = clamp(0.86 + 0.10 * ink_total - 0.03 * weave, 0.78, 0.98)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    rough = clamp(0.88 + 0.09 * ink_total - 0.03 * weave, 0.80, 0.98)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=3.0),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, 144, 108, PALETTE_LINEN, dither_strength=0.10, ink_preserve=0.88, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(height, 144, 108, strength=1.4),
+        "mrPng": make_pixel_mr_png(rough, 144, 108),
     }
 
 
@@ -226,14 +236,12 @@ def make_bandage_strip_pbr(size=512):
     rgb = rgb * (1.0 - ink[..., None]) + ink_blk[None, None, :] * ink[..., None]
 
     height = np.clip(0.55 * strip_h + 0.26 * weave + 0.12 * slub - 0.18 * ink, 0.0, 1.0)
-    rough = clamp(0.86 + 0.10 * ink, 0.80, 0.98)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    rough = clamp(0.88 + 0.09 * ink, 0.82, 0.98)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=3.0),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, 72, 108, PALETTE_LINEN, dither_strength=0.10, ink_preserve=0.90, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(height, 72, 108, strength=1.4),
+        "mrPng": make_pixel_mr_png(rough, 72, 108),
     }
 
 
@@ -270,19 +278,20 @@ def make_stitched_leather_pbr(w=512, h=1024, palette="russet", center_stitch=Tru
     stitch_dark = np.zeros((h, w), dtype=np.float32)
 
     if center_stitch:
-        seam_u = 0.50 + 0.024 * np.sin(vv * 2.0 * np.pi * 7.0 + grain2 * 2.0)
+        seam_u = 0.50 + 0.014 * np.sin(vv * 2.0 * np.pi * 5.0)
         d_seam = np.abs(uu - seam_u)
-        seam_groove = 1.0 - smoothstep(0.008, 0.026, d_seam)
-        height -= 0.26 * seam_groove
-        stitch_dark = np.maximum(stitch_dark, seam_groove * 0.94)
+        seam_groove = 1.0 - smoothstep(0.005, 0.018, d_seam)
+        height -= 0.24 * seam_groove
+        stitch_dark = np.maximum(stitch_dark, seam_groove * 0.84)
 
-        n_st = 11 if pouch_folds else 30
+        # Clean, crisp, evenly-paced pixel-art leather cross-stitches (no thick jagged ink spine!)
+        n_st = 9 if pouch_folds else 24
         rng = np.random.default_rng(77)
         for k in range(n_st):
-            vc = (k + 0.5) / n_st + rng.uniform(-0.005, 0.005)
-            uc = 0.50 + 0.024 * math.sin(vc * 2.0 * math.pi * 7.0)
-            ang = rng.uniform(-0.52, 0.52)
-            half_len = rng.uniform(0.08, 0.12) if pouch_folds else rng.uniform(0.11, 0.155)
+            vc = (k + 0.5) / n_st + rng.uniform(-0.003, 0.003)
+            uc = 0.50 + 0.014 * math.sin(vc * 2.0 * math.pi * 5.0)
+            ang = (0.38 if (k % 2 == 0) else -0.38) + rng.uniform(-0.10, 0.10)
+            half_len = rng.uniform(0.055, 0.085) if pouch_folds else rng.uniform(0.085, 0.115)
             aspect = h / float(w)
             du = uu - uc
             dv = (vv - vc) * aspect
@@ -291,17 +300,17 @@ def make_stitched_leather_pbr(w=512, h=1024, palette="russet", center_stitch=Tru
             perp = -du * sa + dv * ca
             clamped = np.clip(along, -half_len, half_len)
             dist = np.sqrt((along - clamped) ** 2 + perp ** 2)
-            st_m = 1.0 - smoothstep(0.011, 0.024, dist)
-            height = height + 0.15 * st_m
-            stitch_dark = np.maximum(stitch_dark, st_m * 0.96)
+            st_m = 1.0 - smoothstep(0.007, 0.016, dist)
+            height = height + 0.14 * st_m
+            stitch_dark = np.maximum(stitch_dark, st_m * 0.94)
 
         if pouch_folds:
-            # Bold dark brush-ink crease pockets on the stuffed herb pouch (ref_belt_acorns.png!)
-            for vf, uf, rw, rh in [(0.30, 0.55, 0.24, 0.048), (0.58, 0.42, 0.26, 0.055), (0.78, 0.58, 0.22, 0.042)]:
+            # Clean shaded crease pockets on the stuffed herb pouch (ref_belt_acorns.png!)
+            for vf, uf, rw, rh in [(0.30, 0.55, 0.22, 0.036), (0.58, 0.42, 0.24, 0.042), (0.78, 0.58, 0.20, 0.034)]:
                 df = np.sqrt(((uu - uf) / rw) ** 2 + ((vv - vf) / rh) ** 2)
-                fold_blob = 1.0 - smoothstep(0.55, 1.05, df + (grain1 - 0.5) * 0.35)
-                stitch_dark = np.maximum(stitch_dark, fold_blob * 0.90)
-                height -= 0.22 * fold_blob
+                fold_blob = 1.0 - smoothstep(0.45, 0.95, df + (grain1 - 0.5) * 0.28)
+                stitch_dark = np.maximum(stitch_dark, fold_blob * 0.78)
+                height -= 0.20 * fold_blob
     else:
         mid_groove = 1.0 - smoothstep(0.012, 0.055, np.abs(vv - 0.48 + 0.035 * (grain2 - 0.5)))
         height -= 0.18 * mid_groove
@@ -312,14 +321,22 @@ def make_stitched_leather_pbr(w=512, h=1024, palette="russet", center_stitch=Tru
     ink_amt = clamp(np.maximum(edge_ink * 0.92, stitch_dark), 0.0, 0.96)
     rgb = rgb * (1.0 - ink_amt[..., None]) + c_ink[None, None, :] * ink_amt[..., None]
 
-    rough = clamp(0.68 + 0.18 * (1.0 - pebble) + 0.12 * ink_amt, 0.55, 0.96)
-    mr = np.zeros((h, w, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    rough = clamp(0.76 + 0.14 * (1.0 - pebble) + 0.10 * ink_amt, 0.68, 0.96)
+    pal = PALETTE_RUSSET_LEATHER if palette == "russet" else PALETTE_MAHOGANY_BELT
+    if not center_stitch:
+        tw, th = 96, 28
+        ip = 0.82
+    elif pouch_folds:
+        tw, th = 60, 76
+        ip = 0.78
+    else:
+        tw, th = 44, 160
+        ip = 0.80
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=2.8),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, tw, th, pal, dither_strength=0.11, ink_preserve=ip, ink_thresh=0.20),
+        "normalPng": make_pixel_normal_png(height, tw, th, strength=1.25),
+        "mrPng": make_pixel_mr_png(rough, tw, th),
     }
 
 
@@ -352,35 +369,87 @@ def make_silver_fur_pbr(size=512):
     rgb = rgb * (1.0 - ink_m[..., None]) + c_ink[None, None, :] * ink_m[..., None]
 
     height = np.clip(0.55 * strands + 0.25 * macro - 0.22 * center_ink, 0.0, 1.0)
-    rough = clamp(0.78 + 0.14 * (1.0 - strands), 0.70, 0.96)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    rough = clamp(0.84 + 0.11 * (1.0 - strands), 0.76, 0.96)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=2.4),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, 56, 72, PALETTE_SILVER_FUR, dither_strength=0.11, ink_preserve=0.88, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(height, 56, 72, strength=1.2),
+        "mrPng": make_pixel_mr_png(rough, 56, 72),
     }
 
 
 def make_gourd_normal(size=512):
     n1 = fbm_2d(size, size, octaves=5, seed=409, tileable=True)
     n2 = fbm_2d(size, size, octaves=4, seed=419, tileable=True)
-    return height_to_normal_png(0.6 * n1 + 0.4 * n2, strength=0.75)
+    return make_pixel_normal_png(0.6 * n1 + 0.4 * n2, 48, 48, strength=0.65)
 
 
-def make_bone_buckle_pbr(size=512):
-    """512x512 carved aged-bone / warm gold medallion buckle PBR."""
-    n1 = fbm_2d(size, size, octaves=5, seed=503, tileable=True)
-    n2 = fbm_2d(size, size, octaves=4, seed=509, tileable=True)
-    h = np.clip(0.65 * n1 + 0.35 * n2, 0.0, 1.0)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = ((0.36 + 0.16 * (1.0 - h)) * 255).astype(np.uint8)
-    mr[..., 2] = int(0.18 * 255)
+def make_pixel_buckle_pbr(size=48):
+    """48x48 crisp GL_NEAREST pixel-art concentric carved bone & ink buckle texture!"""
+    u = np.linspace(-1.0, 1.0, size, dtype=np.float32)
+    v = np.linspace(-1.0, 1.0, size, dtype=np.float32)
+    uu, vv = np.meshgrid(u, v)
+    r = np.sqrt(uu * uu + vv * vv)
+    ang = np.arctan2(vv, uu)
+    r_wob = r * (1.0 + 0.025 * np.sin(ang * 3.0 + 0.4))
+
+    c_hi  = np.array([0.95, 0.92, 0.58], dtype=np.float32)
+    c_mid = np.array([0.84, 0.79, 0.42], dtype=np.float32)
+    c_ink = np.array([0.05, 0.05, 0.04], dtype=np.float32)
+    c_sp  = np.array([1.00, 0.98, 0.82], dtype=np.float32)
+
+    # Concentric rings matching ref_belt_acorns.png!
+    t_sh = clamp(0.65 - 0.35 * (uu * 0.5 + vv * 0.5), 0.0, 1.0)
+    rgb = c_mid[None, None, :] * (1.0 - t_sh[..., None]) + c_hi[None, None, :] * t_sh[..., None]
+    # Crisp pixel-art black concentric ink circles
+    ring1 = (r_wob > 0.20) & (r_wob < 0.30)
+    ring2 = (r_wob > 0.56) & (r_wob < 0.65)
+    outer = r_wob > 0.87
+    ink_m = (ring1 | ring2 | outer)
+    rgb[ink_m] = c_ink
+    # Crisp 2-pixel bone highlight glint on upper-left quadrant
+    glint = (r_wob > 0.34) & (r_wob < 0.48) & (uu < -0.1) & (vv < -0.1)
+    rgb[glint] = c_sp
+
+    pix_rgb = quantize_palette_dither(rgb, PALETTE_BUCKLE, dither_strength=0.08)
+    h_map = np.where(ink_m, 0.2, 0.8).astype(np.float32)
     return {
-        "normalPng": height_to_normal_png(h, strength=1.1),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": array_to_png_bytes((np.clip(pix_rgb, 0, 1) * 255).astype(np.uint8)),
+        "normalPng": height_to_normal_png(h_map, strength=0.9),
+        "mrPng": make_pixel_mr_png(np.full((size, size), 0.58, dtype=np.float32), size, size, metallic_val=0.10),
     }
+
+
+def make_pixel_gourd_pbr(size=48):
+    """48x48 crisp GL_NEAREST Bayer-dithered two-tone cinnamon & cream seed-gourd + cork texture!"""
+    # u in [0..1] = longitude around gourd; v in [0..0.78] = gourd body (dot_cream mapped to v!), v in [0.80..1.0] = cork spout!
+    u = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    v = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    uu, vv = np.meshgrid(u, v)
+
+    c_terra_hi = np.array([0.82, 0.51, 0.31], dtype=np.float32)
+    c_terra_dk = np.array([0.64, 0.37, 0.21], dtype=np.float32)
+    c_cream    = np.array([0.92, 0.84, 0.65], dtype=np.float32)
+    c_cork     = np.array([0.55, 0.37, 0.23], dtype=np.float32)
+    c_ink      = np.array([0.09, 0.05, 0.04], dtype=np.float32)
+
+    # v=0..0.78 maps gourd shell: v < 0.48 is rich terracotta dome, v >= 0.48..0.76 is warm cream belly!
+    wob = 0.04 * np.sin(uu * 2.0 * np.pi * 2.0)
+    terra_grad = clamp(vv / 0.50, 0.0, 1.0)
+    rgb = c_terra_dk[None, None, :] * (1.0 - terra_grad[..., None]) + c_terra_hi[None, None, :] * terra_grad[..., None]
+    cream_m = smoothstep(0.46 + wob, 0.54 + wob, vv)
+    rgb = rgb * (1.0 - cream_m[..., None]) + c_cream[None, None, :] * cream_m[..., None]
+    # Subtle 1px dark seam & cute dot speckle matching ref_belt_acorns.png!
+    collar = vv < 0.06
+    rgb[collar] = c_ink
+    # Cork spout zone (v >= 0.80): wood cork with dark ink tip & collar
+    is_cork = vv >= 0.80
+    rgb[is_cork] = c_cork
+    cork_rim = (vv >= 0.80) & (vv < 0.84) | (vv > 0.95)
+    rgb[cork_rim] = c_ink
+
+    pix_rgb = quantize_palette_dither(rgb, PALETTE_GOURDS, dither_strength=0.11)
+    return array_to_png_bytes((np.clip(pix_rgb, 0, 1) * 255).astype(np.uint8))
 
 
 # ============================================================================
@@ -476,12 +545,13 @@ def build_chest_linen_wraps():
         "faces": f_all,
         "material": {
             "name": "woven_chest_linen",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.15,
+            "normalScale": 0.45,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -636,12 +706,13 @@ def build_limb_bandages():
         "faces": f,
         "material": {
             "name": "woven_limb_bandages",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.15,
+            "normalScale": 0.45,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -738,12 +809,13 @@ def build_leather_baldric():
         "faces": faces,
         "material": {
             "name": "stitched_russet_leather",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.10,
+            "normalScale": 0.48,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -785,12 +857,13 @@ def build_waist_belt_and_buckle():
         "faces": f_belt,
         "material": {
             "name": "mahogany_leather_belt",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": belt_pbr["baseColorPng"],
             "normalPng": belt_pbr["normalPng"],
-            "normalScale": 1.0,
+            "normalScale": 0.45,
             "mrPng": belt_pbr["mrPng"],
         },
     }
@@ -831,23 +904,28 @@ def build_waist_belt_and_buckle():
         P_b[:, j, 2] = bc[2] + zz - 0.003 * (rr / 0.045) ** 2  # curves gently with waist!
         C_b[:, j, :] = col
 
-    v_bk, n_bk, uv_bk, f_bk = build_uv_grid_mesh(P_b, closed_u=False, closed_v=False, flip=True)
-    c_bk = np.power(C_b.reshape(-1, 3), 2.2).astype(np.float32)
-    bk_pbr = make_bone_buckle_pbr(512)
+    v_bk, n_bk, _, f_bk = build_uv_grid_mesh(P_b, closed_u=False, closed_v=False, flip=True)
+    # Planar polar-to-square UV so the 48x48 pixel-art concentric medallion maps with square texels!
+    uv_bk = np.stack([
+        0.5 + 0.48 * np.clip((v_bk[:, 0] - bc[0]) / 0.045, -1.0, 1.0),
+        0.5 - 0.48 * np.clip((v_bk[:, 1] - bc[1]) / 0.045, -1.0, 1.0),
+    ], axis=1).astype(np.float32)
+    bk_pbr = make_pixel_buckle_pbr(48)
     buckle_part = {
         "name": "Frog_Belt_Buckle",
         "verts": v_bk,
         "normals": n_bk,
         "uvs": uv_bk,
-        "colors": c_bk,
         "faces": f_bk,
         "material": {
             "name": "carved_bone_buckle",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
-            "metallicFactor": 0.15,
-            "roughnessFactor": 0.52,
+            "metallicFactor": 0.12,
+            "roughnessFactor": 0.62,
+            "baseColorPng": bk_pbr["baseColorPng"],
             "normalPng": bk_pbr["normalPng"],
-            "normalScale": 0.65,
+            "normalScale": 0.45,
             "mrPng": bk_pbr["mrPng"],
         },
     }
@@ -893,12 +971,13 @@ def build_silver_fur_tab():
         "faces": faces,
         "material": {
             "name": "silver_fur_pelt",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.25,
+            "normalScale": 0.50,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -939,81 +1018,56 @@ def build_single_gourd(center, radius, spout_dir, cream_dir):
 
     v_g, n_g, uv_g, f_g = build_uv_grid_mesh(P, closed_u=False, closed_v=False, flip=True)
 
-    # Two-tone natural seed-gourd coloration (cinnamon-terracotta dome + pale cream crescent underside!)
+    # Map gourd shell UVs cleanly to pixel-art gourd atlas (v=0..0.76 maps terracotta dome -> cream belly!)
     rel = v_g - c.astype(np.float32)
     rel_u = rel / np.maximum(np.linalg.norm(rel, axis=1, keepdims=True), 1e-8)
     dot_cream = np.sum(rel_u * cd.astype(np.float32)[None, :], axis=1)
-    # Organic slightly curved seam line between terracotta and cream (clean crescent on lower-front ~1/3!)
-    wob = 0.07 * np.sin(rel_u[:, 0] * 7.0 + rel_u[:, 1] * 6.0)
-    cream_mask = smoothstep(0.32, 0.46, dot_cream + wob)
-    # Dark collar shadow right around the base of the wooden spout
     dot_spout = np.sum(rel_u * sd.astype(np.float32)[None, :], axis=1)
-    collar_shd = smoothstep(0.89, 0.98, dot_spout)
+    # Map dot_cream [-1..+1] -> v [0.06..0.76], pulling spout crown to collar v=0.02!
+    v_shell = np.where(dot_spout > 0.90, 0.02, 0.08 + 0.68 * clamp((dot_cream + 0.55) / 1.45, 0.0, 1.0))
+    uv_g = np.stack([uv_g[:, 0], v_shell], axis=1).astype(np.float32)
 
-    c_terra = np.array([0.76, 0.47, 0.28], dtype=np.float32)
-    c_terra_dk = np.array([0.52, 0.29, 0.16], dtype=np.float32)
-    c_cream = np.array([0.92, 0.85, 0.67], dtype=np.float32)
-    c_seam = np.array([0.22, 0.12, 0.07], dtype=np.float32)
-
-    mottle = 0.5 + 0.25 * np.sin(v_g[:, 0] * 95 + v_g[:, 1] * 85)
-    base = c_terra * (1.0 - 0.18 * mottle[:, None]) + c_terra_dk * (0.18 * mottle[:, None])
-    srgb_g = base * (1.0 - cream_mask[:, None]) + c_cream * cream_mask[:, None]
-    srgb_g = srgb_g * (1.0 - 0.65 * collar_shd[:, None]) + c_seam * (0.65 * collar_shd[:, None])
-
-    # Tiny sculpted wooden cork/stem spout protruding from crown!
+    # Tiny sculpted wooden cork/stem spout protruding from crown (mapped cleanly into cork band v in [0.81..0.98]!)
     sp_pts = [
         c + sd * (radius * 0.95),
         c + sd * (radius * 1.15),
         c + sd * (radius * 1.38),
     ]
-    sp_rads = [radius * 0.17, radius * 0.15, radius * 0.19]  # slightly flared rim!
+    sp_rads = [radius * 0.17, radius * 0.15, radius * 0.19]
     v_sp, n_sp, uv_sp, f_sp = build_uv_tube(sp_pts, sp_rads, n_rad=14, cap_start=True, cap_end=True)
-    # Cork wood color (warm pale-brown driftwood cork with dark top hollow)
-    c_cork = np.array([0.66, 0.50, 0.35], dtype=np.float32)
-    c_cork_dk = np.array([0.28, 0.19, 0.12], dtype=np.float32)
-    tip_t = np.clip((np.sum((v_sp - sp_pts[0].astype(np.float32)) * sd.astype(np.float32)[None, :], axis=1)) / (radius * 0.45), 0.0, 1.0)
-    srgb_sp = c_cork * (1.0 - 0.35 * (1.0 - tip_t[:, None])) + c_cork_dk * (0.35 * (1.0 - tip_t[:, None]))
+    uv_sp = np.stack([uv_sp[:, 0], 0.81 + 0.17 * np.clip(uv_sp[:, 1], 0.0, 1.0)], axis=1).astype(np.float32)
 
     v_m, n_m, uv_m, f_m = merge_meshes([(v_g, n_g, uv_g, f_g), (v_sp, n_sp, uv_sp, f_sp)])
-    col_m = np.concatenate([srgb_g, srgb_sp], axis=0)
-    return v_m, n_m, uv_m, f_m, col_m
+    return v_m, n_m, uv_m, f_m
 
 
 def build_hip_gourds():
-    # Exact 6 gourds matching ref_belt_acorns.png:
-    # 3 plump gourds clustered on Right Hip (-X), 3 smaller gourds dangling under Left Herb Pouch (+X)!
     specs = [
-        # Right hip (-X): cleanly outside the suede skirt & belt (zero skirt-gourd clipping!)
-        ((-0.120, 0.896, 0.102), 0.034, ( 0.16, 0.84, 0.52), (-0.30, -0.46,  0.84)),  # front-inner
-        ((-0.172, 0.924, 0.062), 0.033, (-0.36, 0.86, 0.36), (-0.18, -0.48,  0.86)),  # upper-outer
-        ((-0.188, 0.844, 0.062), 0.034, (-0.64, 0.68, 0.35), ( 0.42, -0.46,  0.78)),  # lower-outer
-        # Left hip (+X) cleanly beneath stitched herb pouch:
-        (( 0.156, 0.808, 0.074), 0.024, ( 0.30, 0.80, 0.52), ( 0.36, -0.44,  0.82)),  # front-inner
-        (( 0.194, 0.828, 0.044), 0.023, ( 0.62, 0.68, 0.38), ( 0.22, -0.52,  0.82)),  # outer-upper
-        (( 0.188, 0.778, 0.040), 0.023, ( 0.52, 0.50, 0.68), ( 0.28, -0.48,  0.83)),  # outer-bottom
+        ((-0.120, 0.896, 0.102), 0.034, ( 0.16, 0.84, 0.52), (-0.30, -0.46,  0.84)),
+        ((-0.172, 0.924, 0.062), 0.033, (-0.36, 0.86, 0.36), (-0.18, -0.48,  0.86)),
+        ((-0.188, 0.844, 0.062), 0.034, (-0.64, 0.68, 0.35), ( 0.42, -0.46,  0.78)),
+        (( 0.156, 0.808, 0.074), 0.024, ( 0.30, 0.80, 0.52), ( 0.36, -0.44,  0.82)),
+        (( 0.194, 0.828, 0.044), 0.023, ( 0.62, 0.68, 0.38), ( 0.22, -0.52,  0.82)),
+        (( 0.188, 0.778, 0.040), 0.023, ( 0.52, 0.50, 0.68), ( 0.28, -0.48,  0.83)),
     ]
-    v_list, n_list, uv_list, f_list, c_list = [], [], [], [], []
-    offset = 0
-    for ctr, rad, sdir, cdir in specs:
-        v, n, uv, f, col = build_single_gourd(ctr, rad, sdir, cdir)
-        v_list.append(v); n_list.append(n); uv_list.append(uv)
-        f_list.append(f + offset); c_list.append(col)
-        offset += len(v)
+    meshes = [build_single_gourd(ctr, rad, sdir, cdir) for ctr, rad, sdir, cdir in specs]
+    v, n, uv, f = merge_meshes(meshes)
 
     return {
         "name": "Frog_Hip_Gourds",
-        "verts": np.concatenate(v_list, axis=0),
-        "normals": np.concatenate(n_list, axis=0),
-        "uvs": np.concatenate(uv_list, axis=0),
-        "colors": np.power(np.concatenate(c_list, axis=0), 2.2).astype(np.float32),
-        "faces": np.concatenate(f_list, axis=0),
+        "verts": v,
+        "normals": n,
+        "uvs": uv,
+        "faces": f,
         "material": {
             "name": "two_tone_seed_gourds",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.64,
+            "roughnessFactor": 0.82,
+            "baseColorPng": make_pixel_gourd_pbr(48),
             "normalPng": make_gourd_normal(512),
-            "normalScale": 0.45,
+            "normalScale": 0.35,
         },
     }
 
@@ -1069,12 +1123,13 @@ def build_herb_pouch():
         "faces": f_all,
         "material": {
             "name": "stitched_herb_pouch",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.15,
+            "normalScale": 0.50,
             "mrPng": pbr["mrPng"],
         },
     }

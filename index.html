@@ -158,6 +158,15 @@
       </div>
 
       <div class="section">
+        <h3>Pixel-Art Shading</h3>
+        <div class="toggle-row">
+          <button id="btn-cel">Cel Shading</button>
+          <button id="btn-ink">Ink Rim</button>
+          <button id="btn-px">Screen: HD 1x</button>
+        </div>
+      </div>
+
+      <div class="section">
         <h3>Quick Rig Actions</h3>
         <div id="quick-sliders"></div>
       </div>
@@ -388,6 +397,15 @@
     let showSkel = false;
     let xrayOn = false;
     let wireOn = false;
+    let celOn = true;
+    let inkRimOn = true;
+    let pixelScale = 1; // 1 = Crisp HD textures, 2 = Retro 2x pixel viewport, 3 = Chunky 3x pixel viewport
+    const shaderUniforms = {
+      uCelEnabled: { value: 1.0 },
+      uInkEnabled: { value: 1.0 },
+      uAmberBounce: { value: 1.0 },
+      uDitherCell: { value: 2.0 },
+    };
     let skeletonHelper = null;
     let jointMarkers = new THREE.Group();
     jointMarkers.visible = false;
@@ -453,6 +471,113 @@
       camera.position.set(...camDef.pos);
       controls.target.set(...camDef.target);
       controls.update();
+    }
+
+    function applyShadingModes() {
+      shaderUniforms.uCelEnabled.value = celOn ? 1.0 : 0.0;
+      shaderUniforms.uInkEnabled.value = inkRimOn ? 1.0 : 0.0;
+      shaderUniforms.uAmberBounce.value = activeCharKey === "frog" ? 1.0 : 0.0;
+      shaderUniforms.uDitherCell.value = pixelScale > 1 ? 1.0 : 2.0;
+      scene.environmentIntensity = (activeCharKey === "frog" && celOn) ? 0.36 : 0.58;
+
+      const btnCel = document.getElementById("btn-cel");
+      const btnInk = document.getElementById("btn-ink");
+      const btnPx = document.getElementById("btn-px");
+      if (btnCel) btnCel.classList.toggle("active", celOn);
+      if (btnInk) btnInk.classList.toggle("active", inkRimOn);
+      if (btnPx) {
+        btnPx.classList.toggle("active", pixelScale > 1);
+        btnPx.textContent = pixelScale === 1 ? "Screen: HD 1x" : `Screen: Pixel ${pixelScale}x`;
+      }
+
+      const pr = pixelScale === 1 ? Math.min(window.devicePixelRatio, 2) : (1.0 / pixelScale);
+      renderer.setPixelRatio(pr);
+      renderer.setSize(viewport.clientWidth, viewport.clientHeight, false);
+      renderer.domElement.style.imageRendering = pixelScale > 1 ? "pixelated" : "auto";
+    }
+
+    function enhancePixelArtMaterial(mat) {
+      // Lock GL_NEAREST crisp pixels with zero mipmap blur on any pixel-art texture!
+      for (const texKey of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap"]) {
+        const tex = mat[texKey];
+        if (tex && tex.magFilter === THREE.NearestFilter) {
+          tex.minFilter = THREE.NearestFilter;
+          tex.generateMipmaps = false;
+          tex.anisotropy = 1;
+          tex.needsUpdate = true;
+        }
+      }
+      if (mat.userData.__pixelCelPatched) return;
+      mat.userData.__pixelCelPatched = true;
+      const isEmissive = mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.05);
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uCelEnabled = shaderUniforms.uCelEnabled;
+        shader.uniforms.uInkEnabled = shaderUniforms.uInkEnabled;
+        shader.uniforms.uAmberBounce = shaderUniforms.uAmberBounce;
+        shader.uniforms.uDitherCell = shaderUniforms.uDitherCell;
+        shader.uniforms.uIsEmissive = { value: isEmissive ? 1.0 : 0.0 };
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <common>",
+          `#include <common>
+          uniform float uCelEnabled;
+          uniform float uInkEnabled;
+          uniform float uAmberBounce;
+          uniform float uDitherCell;
+          uniform float uIsEmissive;
+          float bayer4x4Pixel(vec2 p) {
+            int bx = int(mod(p.x, 4.0));
+            int by = int(mod(p.y, 4.0));
+            int idx = by * 4 + bx;
+            float m = 0.0;
+            if      (idx ==  0) m =  0.0; else if (idx ==  1) m =  8.0; else if (idx ==  2) m =  2.0; else if (idx ==  3) m = 10.0;
+            else if (idx ==  4) m = 12.0; else if (idx ==  5) m =  4.0; else if (idx ==  6) m = 14.0; else if (idx ==  7) m =  6.0;
+            else if (idx ==  8) m =  3.0; else if (idx ==  9) m = 11.0; else if (idx == 10) m =  1.0; else if (idx == 11) m =  9.0;
+            else if (idx == 12) m = 15.0; else if (idx == 13) m =  7.0; else if (idx == 14) m = 13.0; else m = 5.0;
+            return (m + 0.5) / 16.0 - 0.5;
+          }`
+        );
+
+        // Hue-shifted 4-band Bayer-dithered stylized cel shading + crisp grazing ink contour & amber bounce!
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <lights_fragment_end>",
+          `#include <lights_fragment_end>
+          if (uCelEnabled > 0.5 && uIsEmissive < 0.5) {
+            // Quantize direct diffuse into 4 crisp stylized bands with authentic 4x4 Bayer dithered shadow terminators!
+            vec3 dDiff = reflectedLight.directDiffuse;
+            float luma = dot(dDiff, vec3(0.299, 0.587, 0.114));
+            float bayer = bayer4x4Pixel(floor(gl_FragCoord.xy / max(uDitherCell, 1.0)));
+            float qBand = floor(luma * 3.8 + 0.32 + bayer * 0.40) / 3.45;
+            float stepped = mix(luma, qBand, 0.84);
+            vec3 baseChroma = luma > 0.0001 ? (dDiff / luma) : vec3(1.0);
+            // Hue-shift: cool deep-teal shadows -> warm sunlit honey highlights!
+            vec3 hueTint = mix(vec3(0.75, 0.88, 1.07), vec3(1.08, 1.02, 0.90), clamp(stepped * 0.95, 0.0, 1.0));
+            reflectedLight.directDiffuse = baseChroma * stepped * hueTint;
+
+            // Tame smooth plastic specular on matte pixel surfaces (keep wet eyes sparkling!)
+            float matteMask = smoothstep(0.30, 0.65, roughnessFactor);
+            reflectedLight.directSpecular *= mix(1.0, 0.20, matteMask);
+
+            // Subtle warm amber crystal bounce rim on sunlit grazing edges
+            if (uAmberBounce > 0.5) {
+              vec3 nView = normalize(normal);
+              vec3 vDir = normalize(vViewPosition);
+              float nv = max(dot(nView, vDir), 0.0);
+              float warmRim = pow(1.0 - nv, 2.5) * max(nView.x * 0.7 + 0.3, 0.0) * 0.22;
+              reflectedLight.indirectDiffuse += vec3(0.96, 0.64, 0.18) * warmRim * diffuseColor.rgb;
+            }
+          }
+          if (uInkEnabled > 0.5 && uIsEmissive < 0.5) {
+            float nvInk = abs(dot(normalize(normal), normalize(vViewPosition)));
+            float rimInk = smoothstep(0.32, 0.16, nvInk);
+            vec3 inkCol = vec3(0.015, 0.022, 0.028);
+            reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, inkCol, rimInk * 0.86);
+            reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, inkCol, rimInk * 0.86);
+            reflectedLight.directSpecular *= (1.0 - rimInk * 0.92);
+          }`
+        );
+      };
+      mat.needsUpdate = true;
     }
 
     function applyDebugModes() {
@@ -562,6 +687,8 @@
               obj.castShadow = true;
               obj.receiveShadow = true;
               obj.frustumCulled = false;
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const mt of mats) enhancePixelArtMaterial(mt);
               skinnedMeshes.push(obj);
               triCount += obj.geometry.index ? obj.geometry.index.count / 3 : obj.geometry.attributes.position.count / 3;
             }
@@ -635,12 +762,22 @@
           statsEl.textContent = `${bonesByName.size} Bones · ${Math.round(triCount).toLocaleString()} Tris · ${clips.size} Clips`;
           statusEl.style.display = "none";
 
+          // Default stylized pixel-art shading ON for Frog Druid, clean PBR for Mushroom Warrior
+          celOn = activeCharKey === "frog";
+          inkRimOn = activeCharKey === "frog";
+          pixelScale = 1;
+
           setCameraPreset((urlParams && urlParams.get("cam")) || "front");
           applyDebugModes();
 
           if (urlParams) {
             if (urlParams.get("skel") === "1") { showSkel = true; applyDebugModes(); }
             if (urlParams.get("xray") === "1") { xrayOn = true; applyDebugModes(); }
+            if (urlParams.get("cel") === "0") celOn = false;
+            if (urlParams.get("cel") === "1") celOn = true;
+            if (urlParams.get("ink") === "0") inkRimOn = false;
+            if (urlParams.get("ink") === "1") inkRimOn = true;
+            if (urlParams.get("px")) pixelScale = Math.max(1, Math.min(3, parseInt(urlParams.get("px"), 10) || 1));
             if (urlParams.get("sketch") === "1") toggleSketch(true);
             if (urlParams.get("clip")) {
               selectClip(urlParams.get("clip"));
@@ -652,6 +789,7 @@
               }
             }
           }
+          applyShadingModes();
           window.__RIG_READY__ = true;
         },
         undefined,
@@ -690,6 +828,9 @@
     document.getElementById("btn-skel").onclick = () => { showSkel = !showSkel; applyDebugModes(); };
     document.getElementById("btn-xray").onclick = () => { xrayOn = !xrayOn; applyDebugModes(); };
     document.getElementById("btn-wire").onclick = () => { wireOn = !wireOn; applyDebugModes(); };
+    document.getElementById("btn-cel").onclick = () => { celOn = !celOn; applyShadingModes(); };
+    document.getElementById("btn-ink").onclick = () => { inkRimOn = !inkRimOn; applyShadingModes(); };
+    document.getElementById("btn-px").onclick = () => { pixelScale = (pixelScale % 3) + 1; applyShadingModes(); };
     document.getElementById("btn-turntable").onclick = (e) => {
       turntable = !turntable;
       e.target.classList.toggle("active", turntable);
@@ -754,7 +895,7 @@
     window.addEventListener("resize", () => {
       camera.aspect = viewport.clientWidth / viewport.clientHeight;
       camera.updateProjectionMatrix();
-      renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+      applyShadingModes();
     });
 
     // Boot character from ?char=frog | ?char=mushroom (defaults to frog!)

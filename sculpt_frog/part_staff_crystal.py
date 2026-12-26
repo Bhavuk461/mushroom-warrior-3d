@@ -21,6 +21,14 @@ from core import (
     array_to_png_bytes,
     write_textured_glb,
 )
+from pixel_art import (
+    PALETTE_DRIFTWOOD,
+    PALETTE_STAFF_CLOTH,
+    PALETTE_AMBER,
+    pixelize_highres_albedo,
+    make_pixel_normal_png,
+    make_pixel_mr_png,
+)
 
 
 # ============================================================================
@@ -94,14 +102,12 @@ def make_driftwood_bark_pbr(w=512, h=1024):
     ink_lines = 1.0 - smoothstep(0.08, 0.30, fissures)
     rgb = rgb * (1.0 - (ink_lines * 0.94)[..., None]) + c_ink[None, None, :] * (ink_lines * 0.94)[..., None]
 
-    rough = clamp(0.82 + 0.14 * ink_lines - 0.04 * grain_long, 0.74, 0.98)
-    mr = np.zeros((h, w, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    rough = clamp(0.84 + 0.12 * ink_lines - 0.04 * grain_long, 0.76, 0.98)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=3.6),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, 56, 168, PALETTE_DRIFTWOOD, dither_strength=0.12, ink_preserve=0.88, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(height, 56, 168, strength=1.5),
+        "mrPng": make_pixel_mr_png(rough, 56, 168),
     }
 
 
@@ -152,14 +158,13 @@ def make_weathered_staff_cloth_pbr(size=512, is_ribbon=False):
     rgb = c_mid[None, None, :] * (1.0 - t[..., None]) + c_hi[None, None, :] * t[..., None]
     rgb = rgb * (1.0 - sh_amt[..., None]) + c_ink[None, None, :] * sh_amt[..., None]
 
-    rough = clamp(0.86 + 0.11 * sh_amt, 0.80, 0.98)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    rough = clamp(0.88 + 0.09 * sh_amt, 0.82, 0.98)
+    tw, th = (32, 96) if is_ribbon else (56, 112)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=3.0 if not is_ribbon else 2.0),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, tw, th, PALETTE_STAFF_CLOTH, dither_strength=0.11, ink_preserve=0.90, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(height, tw, th, strength=1.3 if not is_ribbon else 0.9),
+        "mrPng": make_pixel_mr_png(rough, tw, th),
     }
 
 
@@ -182,14 +187,12 @@ def make_raw_amber_pbr(size=512):
     dark_m = clamp(np.maximum(veins * 0.86, facet_ink * 0.72), 0.0, 0.94)
     rgb = rgb * (1.0 - dark_m[..., None]) + c_ink[None, None, :] * dark_m[..., None]
 
-    rough = clamp(0.14 + 0.22 * veins + 0.10 * (1.0 - facets), 0.10, 0.48)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    rough = clamp(0.18 + 0.22 * veins + 0.10 * (1.0 - facets), 0.12, 0.52)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(facets, strength=2.2),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, 56, 72, PALETTE_AMBER, dither_strength=0.11, ink_preserve=0.84, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(facets, 56, 72, strength=1.1),
+        "mrPng": make_pixel_mr_png(rough, 56, 72),
     }
 
 
@@ -349,12 +352,13 @@ def build_staff_wood():
         "faces": f,
         "material": {
             "name": "gnarled_driftwood_bark",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.35,
+            "normalScale": 0.55,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -437,12 +441,13 @@ def build_staff_cloth_binding():
         "faces": f,
         "material": {
             "name": "staff_tan_cloth_wrap",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.20,
+            "normalScale": 0.50,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -569,12 +574,13 @@ def build_staff_ribbons():
         "faces": f,
         "material": {
             "name": "staff_tattered_ribbons",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.0,
+            "normalScale": 0.45,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -645,16 +651,17 @@ def build_amber_crystal():
         "faces": f,
         "material": {
             "name": "translucent_fossil_amber",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 0.94, 0.78, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.22,
+            "roughnessFactor": 0.24,
             "emissiveFactor": [0.95, 0.62, 0.12],
-            "emissiveStrength": 0.85,
-            "transmissionFactor": 0.28,
+            "emissiveStrength": 0.90,
+            "transmissionFactor": 0.26,
             "ior": 1.54,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 0.95,
+            "normalScale": 0.55,
             "mrPng": pbr["mrPng"],
         },
     }

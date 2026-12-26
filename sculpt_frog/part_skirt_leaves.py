@@ -20,6 +20,13 @@ from core import (
     array_to_png_bytes,
     write_textured_glb,
 )
+from pixel_art import (
+    PALETTE_SUEDE_SKIRT,
+    PALETTE_LEAVES,
+    pixelize_highres_albedo,
+    make_pixel_normal_png,
+    make_pixel_mr_png,
+)
 
 
 # ============================================================================
@@ -117,15 +124,13 @@ def make_suede_hide_pbr(size=1024):
 
     rgb = rgb * (1.0 - stitch_mask[..., None]) + c_ink[None, None, :] * stitch_mask[..., None]
 
-    # Matte velvety suede roughness (0.85..0.96, ZERO plastic shine!)
-    rough = clamp(0.84 + 0.11 * (1.0 - suede_grain) + 0.08 * stitch_mask, 0.78, 0.98)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    # Matte velvety suede roughness + crisp 128x128 Bayer-dithered GL_NEAREST pixel-art suede!
+    rough = clamp(0.86 + 0.10 * (1.0 - suede_grain) + 0.06 * stitch_mask, 0.80, 0.98)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(np.clip(height, 0, 1), strength=2.9),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, 128, 128, PALETTE_SUEDE_SKIRT, dither_strength=0.13, ink_preserve=0.88, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(np.clip(height, 0, 1), 128, 128, strength=1.5),
+        "mrPng": make_pixel_mr_png(rough, 128, 128),
     }
 
 
@@ -170,15 +175,13 @@ def make_botanical_leaf_pbr(size=512):
     dark = clamp(np.maximum.reduce([edge_ink * 0.95, tip_ink * 0.92, midrib_ink * 0.90, vein_ink, base_ink]), 0.0, 0.96)
     rgb = rgb * (1.0 - dark[..., None]) + c_ink[None, None, :] * dark[..., None]
 
-    # Matte botanical leaf roughness (avoid waxy CGI sheen so comic ink veins shine!)
-    rough = clamp(0.74 + 0.16 * dark, 0.66, 0.96)
-    mr = np.zeros((size, size, 3), dtype=np.uint8)
-    mr[..., 1] = (rough * 255).astype(np.uint8)
+    # Matte botanical leaf roughness + crisp 36x72 GL_NEAREST pixel-art leaf with 1px ink outline & stepped veins!
+    rough = clamp(0.80 + 0.14 * dark, 0.74, 0.96)
 
     return {
-        "baseColorPng": array_to_png_bytes((np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
-        "normalPng": height_to_normal_png(height, strength=2.6),
-        "mrPng": array_to_png_bytes(mr),
+        "baseColorPng": pixelize_highres_albedo(rgb, 36, 72, PALETTE_LEAVES, dither_strength=0.11, ink_preserve=0.90, ink_thresh=0.22),
+        "normalPng": make_pixel_normal_png(height, 36, 72, strength=1.2),
+        "mrPng": make_pixel_mr_png(rough, 36, 72),
     }
 
 
@@ -323,12 +326,13 @@ def build_suede_skirt_aprons():
         "panel_ids": panel_ids,
         "material": {
             "name": "weathered_stitched_suede",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.15,
+            "normalScale": 0.55,
             "mrPng": pbr["mrPng"],
         },
     }
@@ -487,13 +491,14 @@ def build_botanical_skirt_leaves():
         "side_ids": side_ids,
         "material": {
             "name": "botanical_reed_leaves",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
             "roughnessFactor": 1.0,
             "doubleSided": True,
             "baseColorPng": pbr["baseColorPng"],
             "normalPng": pbr["normalPng"],
-            "normalScale": 1.20,
+            "normalScale": 0.50,
             "mrPng": pbr["mrPng"],
         },
     }

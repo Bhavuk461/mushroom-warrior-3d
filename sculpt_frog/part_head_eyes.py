@@ -27,6 +27,14 @@ from core import (
     array_to_png_bytes,
     write_textured_glb,
 )
+from pixel_art import (
+    PALETTE_EYES,
+    PALETTE_SKIN_HEAD,
+    pixelize_highres_albedo,
+    make_pixel_normal_png,
+    split_uv_seam,
+    bake_srgb_verts_to_pixel_texture,
+)
 
 
 def make_frog_eye_textures(size=512):
@@ -91,22 +99,26 @@ def make_frog_eye_textures(size=512):
     ink_limbal = in_front.astype(np.float32) * smoothstep(0.76, 0.89, rad) * (1.0 - smoothstep(0.92, 0.99, rad))
     col = col * (1.0 - ink_limbal[..., None] * 0.82) + np.array([0.04, 0.04, 0.035], dtype=np.float32) * (ink_limbal[..., None] * 0.82)
 
+    # Crisp 2x2 pixel-art white catchlight sparkle tucked on upper-left of each iris!
+    spark = in_front.astype(np.float32) * (1.0 - smoothstep(0.06, 0.14, np.sqrt((dx + 0.24) ** 2 + (dy - 0.24) ** 2)))
+    col = col * (1.0 - spark[..., None]) + np.array([1.0, 0.99, 0.92], dtype=np.float32) * spark[..., None]
+
     # Subtle upper-lid ambient shadow
     lid_shadow = smoothstep(0.32, 0.72, dy) * 0.34
     col *= (1.0 - lid_shadow[..., None])
 
-    base_png = array_to_png_bytes((np.clip(col, 0, 1) * 255).astype(np.uint8))
+    base_png = pixelize_highres_albedo(col, 80, 56, PALETTE_EYES, dither_strength=0.10, ink_preserve=0.80, ink_thresh=0.18)
     h_map = 0.5 + 0.05 * iris_tex * (1.0 - pupil_mask)
-    norm_png = height_to_normal_png(h_map, strength=0.40)
+    norm_png = make_pixel_normal_png(h_map, 80, 56, strength=0.35)
     return base_png, norm_png
 
 
 def make_skin_micro_normal(size=512):
-    """Silky-fine organic amphibian micro-pore normal map."""
+    """Pixel-stepped organic amphibian skin micro-normal."""
     n1 = fbm_2d(size, size, octaves=6, seed=77, tileable=True)
     n2 = fbm_2d(size, size, octaves=5, seed=213, tileable=True)
     pores = 0.65 * n1 + 0.35 * smoothstep(0.45, 0.80, n2)
-    return height_to_normal_png(pores, strength=0.45)
+    return make_pixel_normal_png(pores, 160, 96, strength=0.45)
 
 
 def build_eyeball_mesh(cx, cy, cz, r, yaw_deg, pitch_deg=0.0):
@@ -241,8 +253,9 @@ def build_frog_head_and_eyes():
     verts, normals, faces = extract_sdf_mesh(d_head, bmin, bmax, smooth_iters=14, taubin_lam=0.45, taubin_mu=-0.465)
 
     vx, vy, vz = verts[:, 0], verts[:, 1], verts[:, 2]
-    ang_u = (np.arctan2(vx, vz) / (2.0 * np.pi) + 0.5) * 2.0
-    v_coord = (vy - bmin[1]) / (bmax[1] - bmin[1]) * 2.0
+    # Seamless 1:1 cylindrical pixel-art UV unwrap (u=0.5 front center, v=0 top crown -> v=1 neck base!)
+    ang_u = np.arctan2(vx, vz) / (2.0 * np.pi) + 0.5
+    v_coord = 1.0 - np.clip((vy - bmin[1]) / (bmax[1] - bmin[1]), 0.0, 1.0)
     uvs = np.stack([ang_u, v_coord], axis=1).astype(np.float32)
 
     # --- 6. SILKY TRILINEAR AO + PAINTERLY SKIN + CRISP NECK SPIRAL TATTOO! ---
@@ -326,13 +339,19 @@ def build_frog_head_and_eyes():
         srgb[roi] = srgb[roi] * (1.0 - a[:, None]) + ink_dark * a[:, None]
 
     front_face = vz > 0.035
-    # Curved cheek crease strokes descending below both eyes!
+    cheek_slate = np.array([0.13, 0.27, 0.25], dtype=np.float32)
+    # Subtle short cheekbone crease below eyes (avoids harsh vertical tear-streak!)
     for sgn in (-1.0, 1.0):
-        cheek_arc = [(sgn * (0.068 + 0.010 * (k / 19.0)), 1.592 - 0.034 * (k / 19.0)) for k in range(20)]
-        paint_ink_stroke(cheek_arc, front_face, r0=0.0010, r1=0.0024, strength=0.80)
+        cheek_arc = [(sgn * (0.068 + 0.008 * (k / 15.0)), 1.592 - 0.018 * (k / 15.0)) for k in range(16)]
+        p2 = verts[front_face][:, [0, 1]]
+        c = np.asarray(cheek_arc, dtype=np.float32)
+        diff = p2[:, None, :] - c[None, :, :]
+        md = np.sqrt(np.min(np.sum(diff * diff, axis=2), axis=1))
+        a = (1.0 - smoothstep(0.0009, 0.0022, md)) * 0.42
+        srgb[front_face] = srgb[front_face] * (1.0 - a[:, None]) + cheek_slate * a[:, None]
         # Subtle under-eye shadow fold line
         under_eye = [(sgn * (0.056 + 0.028 * (k / 15.0)), 1.594 - 0.004 * math.sin((k / 15.0) * math.pi)) for k in range(16)]
-        paint_ink_stroke(under_eye, front_face, r0=0.0010, r1=0.0022, strength=0.72)
+        paint_ink_stroke(under_eye, front_face, r0=0.0009, r1=0.0020, strength=0.62)
 
     # Expressive chin-dimple & diagonal throat tendon pen strokes (exact ref_head_eyes.png details!)
     chin_stroke1 = [(-0.010 + 0.028 * (k / 15.0), 1.522 + 0.007 * (k / 15.0)) for k in range(16)]
@@ -374,26 +393,32 @@ def build_frog_head_and_eyes():
         srgb[neck_roi] = srgb[neck_roi] * (1.0 - tat_alpha[:, None] * 0.94) + ink_dark * (tat_alpha[:, None] * 0.94)
 
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
-    linear_cols = np.power(srgb, 2.2).astype(np.float32)
+    # Split back UV seam cleanly & bake into crisp 192x112 GL_NEAREST Bayer-dithered pixel-art texture!
+    verts, normals, uvs, faces, srgb = split_uv_seam(verts, normals, uvs, faces, srgb)
+    head_pixel_png = bake_srgb_verts_to_pixel_texture(
+        uvs, srgb, tex_w=192, tex_h=112, palette_rgb=PALETTE_SKIN_HEAD,
+        dither_strength=0.11, ink_preserve=0.82, ink_thresh=0.22,
+    )
 
     head_part = {
         "name": "Frog_Head_Sculpted",
         "verts": verts,
         "normals": normals,
         "uvs": uvs,
-        "colors": linear_cols,
         "faces": faces,
         "material": {
             "name": "frog_head_skin",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.68,
+            "roughnessFactor": 0.84,
+            "baseColorPng": head_pixel_png,
             "normalPng": make_skin_micro_normal(512),
-            "normalScale": 0.22,
+            "normalScale": 0.25,
         },
     }
 
-    # --- 7. OUTWARD-WOUND WET GOLDEN EYES WITH CRISP HORIZONTAL AMPHIBIAN PUPILS ---
+    # --- 7. OUTWARD-WOUND WET GOLDEN PIXEL EYES WITH CRISP HORIZONTAL AMPHIBIAN PUPILS ---
     eye_base_png, eye_norm_png = make_frog_eye_textures(512)
     ev_r, en_r, euv_r, ef_r = build_eyeball_mesh(-EX, EY, EZ, ER, yaw_deg=-10.0, pitch_deg=-2.0)
     ev_l, en_l, euv_l, ef_l = build_eyeball_mesh( EX, EY, EZ, ER, yaw_deg= 10.0, pitch_deg=-2.0)
@@ -407,12 +432,13 @@ def build_frog_head_and_eyes():
         "faces": np.concatenate([ef_r, ef_l + N_r], axis=0),
         "material": {
             "name": "frog_wet_eye",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.08,
+            "roughnessFactor": 0.14,
             "baseColorPng": eye_base_png,
             "normalPng": eye_norm_png,
-            "normalScale": 0.35,
+            "normalScale": 0.30,
         },
     }
 

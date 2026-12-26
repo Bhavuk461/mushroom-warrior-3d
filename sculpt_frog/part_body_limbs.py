@@ -23,12 +23,20 @@ from core import (
     height_to_normal_png,
     write_textured_glb,
 )
+from pixel_art import (
+    PALETTE_SKIN_BODY,
+    make_pixel_normal_png,
+    split_uv_seam,
+    bake_srgb_verts_to_pixel_texture,
+    build_split_atlas_uv,
+    bake_dual_island_pixel_texture,
+)
 
 
-def make_body_skin_normal(size=512):
+def make_body_skin_normal(size=512, tw=128, th=128):
     n1 = fbm_2d(size, size, octaves=5, seed=91, tileable=True)
     n2 = fbm_2d(size, size, octaves=4, seed=241, tileable=True)
-    return height_to_normal_png(0.65 * n1 + 0.35 * n2, strength=0.40)
+    return make_pixel_normal_png(0.65 * n1 + 0.35 * n2, tw, th, strength=0.40)
 
 
 def sample_sdf_tri(d_grid, pts, bmin, bmax):
@@ -108,7 +116,6 @@ def build_torso_and_tattoos():
 
     verts, normals, faces = extract_sdf_mesh(d_body, bmin, bmax, smooth_iters=10, taubin_lam=0.45, taubin_mu=-0.465)
     vx, vy, vz = verts[:, 0], verts[:, 1], verts[:, 2]
-    uvs = np.stack([(np.arctan2(vx, vz) / (2.0 * np.pi) + 0.5) * 2.5, (vy - bmin[1]) / (bmax[1] - bmin[1]) * 2.5], axis=1).astype(np.float32)
 
     ao1 = np.clip(sample_sdf_tri(d_body, verts + normals * 0.007, bmin, bmax) / 0.007, 0.0, 1.0)
     ao2 = np.clip(sample_sdf_tri(d_body, verts + normals * 0.018, bmin, bmax) / 0.018, 0.0, 1.0)
@@ -169,20 +176,41 @@ def build_torso_and_tattoos():
         paint_curve_2d(verts, srgb, front_roi, h_pts, 0.0020, 0.0038, ink, strength=stg)
 
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
+
+    # Dual-Island Front/Back Arc-Expanded Planar UV so chest tattoos AND horizontal deltoids/shoulders
+    # render with 100% crisp, uniform square pixels and ZERO cylindrical shoulder smearing!
+    def torso_island_uv(p, u0, u_span):
+        flank = np.clip(1.0 - np.abs(p[:, 2]) / 0.085, 0.0, 1.0) * smoothstep(0.18, 0.08, np.abs(p[:, 0]))
+        x_unroll = p[:, 0] + np.sign(p[:, 0]) * 0.020 * flank
+        u = u0 + u_span * np.clip((x_unroll - (bmin[0] - 0.008)) / ((bmax[0] - bmin[0]) + 0.016), 0.0, 1.0)
+        v = 0.02 + 0.96 * (1.0 - np.clip((p[:, 1] - bmin[1]) / (bmax[1] - bmin[1]), 0.0, 1.0))
+        return np.stack([u, v], axis=1)
+
+    verts, normals, uvs, faces, srgb = build_split_atlas_uv(
+        verts, normals, faces, srgb,
+        island_mask_fn=lambda _c, tn: tn[:, 2] < 0.0,
+        uv_island0_fn=lambda p: torso_island_uv(p, 0.02, 0.46),
+        uv_island1_fn=lambda p: torso_island_uv(p, 0.52, 0.46),
+    )
+    torso_png = bake_dual_island_pixel_texture(
+        uvs, srgb, tex_w=224, tex_h=128, palette_rgb=PALETTE_SKIN_BODY,
+        dither_strength=0.11, ink_preserve=0.86, ink_thresh=0.22,
+    )
     return {
         "name": "Frog_Torso_Tattoos",
         "verts": verts,
         "normals": normals,
         "uvs": uvs,
-        "colors": np.power(srgb, 2.2).astype(np.float32),
         "faces": faces,
         "material": {
             "name": "frog_body_skin",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.65,
-            "normalPng": make_body_skin_normal(512),
-            "normalScale": 0.24,
+            "roughnessFactor": 0.85,
+            "baseColorPng": torso_png,
+            "normalPng": make_body_skin_normal(512, 224, 128),
+            "normalScale": 0.25,
         },
     }
 
@@ -269,23 +297,45 @@ def build_right_arm_and_hand():
     srgb = srgb * (1.0 - pad_mask[:, None]) + gold_pad * pad_mask[:, None]
     srgb = srgb * (1.0 - pad_ink[:, None] * 0.78) + ink_col * (pad_ink[:, None] * 0.78)
 
-    # Subtle knuckle & palm crease darkening
+    # Subtle knuckle & palm crease darkening + crisp dual-planar Front/Back 112x128 pixel-art sprite atlas!
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
+
+    def arm_r_front_uv(p):
+        u = 0.03 + 0.44 * np.clip((p[:, 0] - bmin[0]) / (bmax[0] - bmin[0]), 0.0, 1.0)
+        v = 0.02 + 0.96 * (1.0 - np.clip((p[:, 1] - bmin[1]) / (bmax[1] - bmin[1]), 0.0, 1.0))
+        return np.stack([u, v], axis=1)
+
+    def arm_r_back_uv(p):
+        u = 0.53 + 0.44 * np.clip((p[:, 0] - bmin[0]) / (bmax[0] - bmin[0]), 0.0, 1.0)
+        v = 0.02 + 0.96 * (1.0 - np.clip((p[:, 1] - bmin[1]) / (bmax[1] - bmin[1]), 0.0, 1.0))
+        return np.stack([u, v], axis=1)
+
+    verts, normals, uvs, faces, srgb = build_split_atlas_uv(
+        verts, normals, faces, srgb,
+        island_mask_fn=lambda _c, tn: tn[:, 2] < 0.0,
+        uv_island0_fn=arm_r_front_uv,
+        uv_island1_fn=arm_r_back_uv,
+    )
+    arm_r_png = bake_dual_island_pixel_texture(
+        uvs, srgb, tex_w=112, tex_h=128, palette_rgb=PALETTE_SKIN_BODY,
+        dither_strength=0.11, ink_preserve=0.80, ink_thresh=0.22,
+    )
 
     return {
         "name": "Frog_Arm_Hand_R",
         "verts": verts,
         "normals": normals,
         "uvs": uvs,
-        "colors": np.power(srgb, 2.2).astype(np.float32),
         "faces": faces,
         "material": {
             "name": "frog_limb_skin_r",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.62,
-            "normalPng": make_body_skin_normal(512),
-            "normalScale": 0.22,
+            "roughnessFactor": 0.84,
+            "baseColorPng": arm_r_png,
+            "normalPng": make_body_skin_normal(512, 112, 128),
+            "normalScale": 0.24,
         },
     }
 
@@ -357,20 +407,42 @@ def build_left_arm_and_hand():
     srgb = srgb * (1.0 - pad_m[:, None]) + gold_pad * pad_m[:, None]
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
 
+    def arm_l_front_uv(p):
+        u = 0.03 + 0.44 * np.clip((p[:, 0] - bmin[0]) / (bmax[0] - bmin[0]), 0.0, 1.0)
+        v = 0.02 + 0.96 * (1.0 - np.clip((p[:, 1] - bmin[1]) / (bmax[1] - bmin[1]), 0.0, 1.0))
+        return np.stack([u, v], axis=1)
+
+    def arm_l_back_uv(p):
+        u = 0.53 + 0.44 * np.clip((p[:, 0] - bmin[0]) / (bmax[0] - bmin[0]), 0.0, 1.0)
+        v = 0.02 + 0.96 * (1.0 - np.clip((p[:, 1] - bmin[1]) / (bmax[1] - bmin[1]), 0.0, 1.0))
+        return np.stack([u, v], axis=1)
+
+    verts, normals, uvs, faces, srgb = build_split_atlas_uv(
+        verts, normals, faces, srgb,
+        island_mask_fn=lambda _c, tn: tn[:, 2] < 0.0,
+        uv_island0_fn=arm_l_front_uv,
+        uv_island1_fn=arm_l_back_uv,
+    )
+    arm_l_png = bake_dual_island_pixel_texture(
+        uvs, srgb, tex_w=112, tex_h=112, palette_rgb=PALETTE_SKIN_BODY,
+        dither_strength=0.11, ink_preserve=0.78, ink_thresh=0.22,
+    )
+
     return {
         "name": "Frog_Arm_Hand_L",
         "verts": verts,
         "normals": normals,
         "uvs": uvs,
-        "colors": np.power(srgb, 2.2).astype(np.float32),
         "faces": faces,
         "material": {
             "name": "frog_limb_skin_l",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.62,
-            "normalPng": make_body_skin_normal(512),
-            "normalScale": 0.22,
+            "roughnessFactor": 0.84,
+            "baseColorPng": arm_l_png,
+            "normalPng": make_body_skin_normal(512, 112, 112),
+            "normalScale": 0.24,
         },
     }
 
@@ -482,21 +554,48 @@ def build_leg_and_foot(side=-1):
     paint_curve_2d(verts, srgb, shin_front, spur_ink, 0.0018, 0.0038, ink_f, strength=0.72)
     srgb = np.clip(srgb * ao[:, None], 0.0, 1.0)
 
+    # Dual-Island Pixel Atlas (128x128):
+    #   Island 0 (Y > 0.068): Front/Back leg shaft in top half v in [0.02, 0.54]
+    #   Island 1 (Y <= 0.068): Dedicated TOP-DOWN planar splayed webbed frog foot in bottom half v in [0.58, 0.98]!
+    def leg_shaft_uv(p):
+        is_back = p[:, 2] < 0.0
+        xn = np.clip((p[:, 0] - (cx - 0.085)) / 0.170, 0.0, 1.0)
+        u = np.where(is_back, 0.53 + 0.44 * xn, 0.03 + 0.44 * xn)
+        v = 0.02 + 0.52 * (1.0 - np.clip((p[:, 1] - 0.065) / (0.895 - 0.065), 0.0, 1.0))
+        return np.stack([u, v], axis=1)
+
+    def foot_topdown_uv(p):
+        u = 0.04 + 0.92 * np.clip((p[:, 0] - bmin[0]) / (bmax[0] - bmin[0]), 0.0, 1.0)
+        v = 0.58 + 0.40 * np.clip((p[:, 2] - bmin[2]) / (bmax[2] - bmin[2]), 0.0, 1.0)
+        return np.stack([u, v], axis=1)
+
+    verts, normals, uvs, faces, srgb = build_split_atlas_uv(
+        verts, normals, faces, srgb,
+        island_mask_fn=lambda tc, _tn: tc[:, 1] <= 0.068,
+        uv_island0_fn=leg_shaft_uv,
+        uv_island1_fn=foot_topdown_uv,
+    )
+    leg_png = bake_dual_island_pixel_texture(
+        uvs, srgb, tex_w=128, tex_h=128, palette_rgb=PALETTE_SKIN_BODY,
+        dither_strength=0.11, ink_preserve=0.82, ink_thresh=0.22,
+    )
+
     tag = "L" if side > 0 else "R"
     return {
         "name": f"Frog_Leg_Foot_{tag}",
         "verts": verts,
         "normals": normals,
         "uvs": uvs,
-        "colors": np.power(srgb, 2.2).astype(np.float32),
         "faces": faces,
         "material": {
             "name": f"frog_leg_skin_{tag}",
+            "pixelArt": True,
             "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
             "metallicFactor": 0.0,
-            "roughnessFactor": 0.62,
-            "normalPng": make_body_skin_normal(512),
-            "normalScale": 0.22,
+            "roughnessFactor": 0.84,
+            "baseColorPng": leg_png,
+            "normalPng": make_body_skin_normal(512, 128, 128),
+            "normalScale": 0.24,
         },
     }
 
